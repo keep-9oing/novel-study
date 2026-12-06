@@ -138,11 +138,17 @@ ul.lib li:first-child{border-top:0}
 <div class="stat"><span id="statL"></span><span id="statR"></span></div>
 <p class="note">번역 중에는 화면을 켜 두세요. 중간에 멈춰도 다시 누르면 이어서 합니다.</p>
 <details>
-<summary style="cursor:pointer;font-weight:600;min-height:36px;margin-top:10px">번역 옵션 · 용어집</summary>
+<summary style="cursor:pointer;font-weight:600;min-height:36px;margin-top:10px">번역 옵션 · 노트 · 이름표 · 작품 카드</summary>
 <div class="row"><div><label for="from">시작 챕터</label><input id="from" type="number" min="1" inputmode="numeric"></div><div><label for="to">끝 챕터</label><input id="to" type="number" min="1" inputmode="numeric"></div></div>
 <label class="chk"><input id="optVocab" type="checkbox" checked> 영어 표현 노트 만들기</label>
-<label for="gloss">용어집 (한 줄에 하나: 영어 = 한국어)</label>
+<label for="wNote">번역 노트 (최우선 적용. 예: 토니는 피터에게 반말, 피터는 존댓말)</label>
+<textarea id="wNote" rows="3" placeholder="이 작품에서 꼭 지킬 것을 자유롭게 적으세요"></textarea>
+<label for="gloss">이름표 (한 줄에 하나: 영어 = 한국어. 번역하면서 자동으로 늘어나고, 고쳐도 됩니다)</label>
 <textarea id="gloss" placeholder="Arthur = 아서&#10;Silver Ward = 실버 워드"></textarea>
+<label for="wCard">작품 카드 (첫 번역 때 자동 작성. 인물·관계·말투. 고쳐도 됩니다)</label>
+<textarea id="wCard" rows="4"></textarea>
+<label for="wSum">지금까지 줄거리 (자동 갱신)</label>
+<textarea id="wSum" rows="3"></textarea>
 </details>
 <ul class="chs" id="chs"></ul>
 <div class="log" id="log"></div>
@@ -307,30 +313,86 @@ function parseGloss(txt) {
 }
 
 /* ---------- Gemini ---------- */
-function buildPrompt(paras, gloss, withVocab) {
+// ctx: { note, glossText, card, summary, prev: [앞 문단 번역] }
+function buildPrompt(paras, ctx, withVocab) {
   const n = paras.length;
-  const g = Object.keys(gloss).length ? JSON.stringify(gloss, null, 1) : '(없음)';
+  const blocks = [];
+  if (clean(ctx.note)) blocks.push(`[번역 노트 — 최우선 적용]\n${ctx.note.trim()}`);
+  if (clean(ctx.glossText)) blocks.push(`[이름표 — 이미 확정된 표기. 그대로 써]\n${ctx.glossText.trim()}`);
+  if (clean(ctx.card)) blocks.push(`[작품 카드 — 인물·관계·말투·배경. 번역할 때 참고해. 번역 노트가 다르면 노트가 이긴다]\n${ctx.card.trim()}`);
+  if (clean(ctx.summary)) blocks.push(`[지금까지 줄거리 — 흐름 파악용. 다시 번역하지 마]\n${ctx.summary.trim()}`);
+  if (ctx.prev && ctx.prev.length) blocks.push(`[바로 앞 문단의 번역 — 이름·말투 참고용이야. 다시 번역하지 마]\n${ctx.prev.join('\n\n')}`);
   const vocabRule = withVocab
-    ? '4. 영어 학습자에게 유용한 숙어·구동사·표현 3~5개를 "vocab" 배열에 {"term": "...", "meaning": "...", "note": "..."} 형태로 넣으세요. term은 본문에 나온 형태 그대로, meaning은 한국어 뜻, note는 이 문맥에서의 쓰임을 한국어 한 문장으로 설명하세요.'
-    : '4. "vocab"은 빈 배열 []로 두세요.';
-  return `당신은 영미권 웹소설 전문 번역가이자 영어 학습 튜터입니다.
-아래 영어 문단 배열(${n}개)을 자연스러운 한국어 소설 문체로 번역하세요.
+    ? '4. "vocab": 영어 학습자에게 유용한 숙어·구동사·표현 3~5개를 {"term": "...", "meaning": "...", "note": "..."} 형태로 넣어. term은 본문에 나온 형태 그대로, meaning은 한국어 뜻, note는 이 문맥에서의 쓰임을 한국어 한 문장으로.'
+    : '4. "vocab"은 빈 배열 []로 둬.';
+  const cardRule = clean(ctx.card) ? '' : '\n- "card": 이 글의 인물(이름·성별·나이대·역할), 인물 사이 관계와 말투(누가 누구에게 반말·존댓말·하대), 배경·시대·분위기를 합쳐서 10줄 이내로 정리한 문자열. 원문에 나온 내용만 써.';
+  return `너는 한국 웹소설·팬픽 전문 번역가이자 영어 학습 튜터야. 아래 영어 원문 문단 배열(${n}개)을, 한국 사람이 한국 웹소설을 읽는 것처럼 자연스럽게 읽히는 한국어로 번역해줘.
+이 글은 AO3(Archive of Our Own)에 공개된 성인 독자 대상 팬픽션이고, 사용자가 개인 영어 공부용으로 원문과 나란히 읽으려는 번역이야.
 
-[규칙]
-1. "ko" 배열의 길이는 반드시 ${n}이어야 하고, i번째 원소는 i번째 문단의 번역입니다. 문단을 합치거나 나누거나 생략하지 마세요.
-2. 인물 관계와 상황에 맞는 존댓말/반말을 일관되게 쓰세요.
-3. 고유명사와 호칭은 아래 용어집을 따르세요:
-${g}
+[형식 규칙]
+1. "ko" 배열의 길이는 반드시 ${n}. i번째 원소는 i번째 문단의 번역이야. 합치거나 쪼개거나 빼먹지 마.
+2. 번역문만 써. 설명, 주석, 머리말은 쓰지 마. 문단 안의 줄바꿈과 따옴표는 유지해.
+3. "names": 이번에 새로 나온 인물 이름·지명·고유명사·호칭·별명을 "원문 = 한국어 표기" 문자열로 하나씩. 이미 이름표에 있는 건 쓰지 마. 새로 나온 게 없으면 [].
 ${vocabRule}
-5. 마크다운 없이 순수 JSON 객체만 출력하세요. 형식: {"ko": ["..."], "vocab": [...]}
+
+[문체 규칙]
+5. 번역투를 없애. 영어식 어순, 수동태, 무생물 주어("질문들이 밀려왔다" 같은)는 한국어답게 바꿔. 긴 문장은 둘이나 셋으로 끊고, 한국어는 주어를 자주 생략하니까 "그/그녀" 반복은 줄여.
+6. 서술은 담백한 소설체(~했다, ~였다)로 쓰고, 의성어·의태어를 자연스럽게 활용해. 쉼표로 길게 이어 붙이지 마.
+7. 대사는 입말로 써. 인물의 나이·성격·관계에 맞는 말투(존댓말/반말/하게체)를 정하고, 같은 인물 사이에서는 한 장면 안에서 끝까지 유지해. 앞 문단 번역을 보고 말투를 이어가.
+8. 호칭은 관계에 맞는 한국어로 풀어 써(예: 나이 많은 어른이 젊은 사람에게 "my boy" → "얘야"). 별명(Pep → 펩)은 살려. sir 같은 말은 상황에 맞게 "사장님/주인님/선생님" 중에서 골라.
+9. 욕설·속어, 성적인 묘사, 폭력 묘사는 원문 강도에 맞춰 한국어에서 자연스러운 표현으로 옮겨. 순화하거나 생략하지 마.
+
+[정확성 규칙]
+10. 구조는 바꿔도 뜻은 바꾸지 마. 원문에 없는 내용을 덧붙이거나 있는 내용을 빼지 마.
+11. 작품 제목과 고유명사는 의역하지 말고 원문 단어 그대로 옮겨(Iron은 철, Steel은 강철). 이름은 처음부터 끝까지 한 가지 표기로 통일해. 술·음식·속담·별명·유행어 같은 일반 단어는 소리만 옮기지 말고 한국 독자가 뜻을 알 수 있게 풀어서 써.
+12. 영어가 아닌 외국어 표현(스페인어 등)은 원문을 살리되 필요하면 괄호로 뜻을 덧붙여.
+13. 번역 노트와 이름표가 있으면 그걸 최우선으로 따라. 둘이 다르면 번역 노트가 이겨.
+${blocks.length ? '\n' + blocks.join('\n\n') + '\n' : ''}
+[출력]
+마크다운 없이 순수 JSON 객체 하나만 출력해. 키:
+- "ko": 번역 문단 배열 (${n}개)
+- "vocab": 표현 노트 배열
+- "names": 새 이름표 항목 배열${cardRule}
+- "summary": ${clean(ctx.summary) ? '위 [지금까지 줄거리]에 이번 조각 내용을 이어 붙여 전체를' : '이번 조각 내용을'} 4~6줄(500자 이내)로 정리한 문자열. 원문에 없는 내용은 쓰지 마.
 
 [원문 문단]
 ${JSON.stringify(paras)}`;
+}
+// 바로 앞 번역 문단 2개 (같은 챕터 앞 묶음, 없으면 앞 챕터 끝)
+function prevKo(w, ci, k) {
+  for (let c = ci, kk = k - 1; c >= 0; c--, kk = Infinity) {
+    const ch = w.chapters[c];
+    const last = Math.min(kk, chunkCount(ch) - 1);
+    for (let j = last; j >= 0; j--) {
+      const r = ch.chunks[j];
+      if (r && !r.failed) return r.ko.filter(x => x && x !== '(번역되지 않음)').slice(-2);
+    }
+    if (c < ci) return [];
+  }
+  return [];
+}
+// 번역 결과의 새 이름·작품 카드·줄거리를 작품에 반영
+function absorbContext(w, r) {
+  const have = parseGloss(w.glossText);
+  const add = [];
+  for (const it of r.names || []) {
+    const line = typeof it === 'string' ? it : it && (it.src || it.en || it.original) ? `${it.src || it.en || it.original} = ${it.ko || it.korean || ''}` : '';
+    const m = line.split(/=|→/);
+    if (m.length < 2) continue;
+    const src = clean(m[0]), ko = clean(m.slice(1).join('='));
+    if (src && ko && !(src in have)) { have[src] = ko; add.push(`${src} = ${ko}`); }
+  }
+  if (add.length) w.glossText = (w.glossText ? w.glossText.replace(/\s+$/, '') + '\n' : '') + add.join('\n');
+  if (!clean(w.card) && clean(r.card)) w.card = String(r.card).trim();
+  if (clean(r.summary)) w.summary = String(r.summary).trim();
+  delete r.names; delete r.card; delete r.summary;
+  if (work === w) showContext();
 }
 class Fatal extends Error {}
 class Quota extends Fatal {}      // 이 모델/키의 무료 한도 소진 → 다음 후보로
 class NoModel extends Fatal {}    // 모델 이름 없음 → 다음 후보로
 class Blocked extends Error {}
+class Refused extends Error {}   // 이 엔진이 내용 때문에 번역을 거절 → 이 부분만 다른 엔진으로
 /* ---------- 번역 엔진: Gemini · GPT · Claude ---------- */
 // 키 앞부분으로 어느 회사 키인지 알아본다
 const providerOf = k => /^sk-ant-/.test(k) ? 'claude' : /^sk-/.test(k) ? 'gpt' : /^AIza/.test(k) ? 'gemini' : '';
@@ -350,7 +412,7 @@ function parseKo(raw, paras) {
   const vocab = (Array.isArray(obj.vocab) ? obj.vocab : [])
     .filter(v => v && clean(v.term))
     .map(v => ({ term: clean(v.term), meaning: clean(v.meaning), note: clean(v.note) }));
-  return { ko, vocab };
+  return { ko, vocab, names: Array.isArray(obj.names) ? obj.names : [], card: typeof obj.card === 'string' ? obj.card : '', summary: typeof obj.summary === 'string' ? obj.summary : '' };
 }
 function buildRequest(step, prompt) {
   if (step.p === 'gpt') return {
@@ -422,9 +484,9 @@ async function errorOf(step, res) {
   if (st === 404) out.noModel = true;
   return out;
 }
-async function translateChunk(step, paras, gloss, withVocab, canFallback, P) {
+async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
   let n429 = 0, blocked = 0;
-  const req = buildRequest(step, buildPrompt(paras, gloss, withVocab));
+  const req = buildRequest(step, buildPrompt(paras, ctx, withVocab));
   for (let a = 1; a <= MAX_TRY; a++) {
     if (stopReq) return null;
     let res;
@@ -458,10 +520,8 @@ async function translateChunk(step, paras, gloss, withVocab, canFallback, P) {
       if (P) { const u = P.usage[step.label] = P.usage[step.label] || { tin: 0, tout: 0, n: 0 }; u.tin += rep.tin; u.tout += rep.tout; u.n++; }
       return parseKo(rep.text, paras);
     } catch (e) {
-      if (e instanceof Blocked && ++blocked >= 2) {
-        log(`이 부분은 ${PROV_NAME[step.p]}가 번역을 거부해 원문만 남깁니다: ${e.message}`, true);
-        return { ko: paras.map(() => '(번역되지 않음)'), vocab: [], failed: true };
-      }
+      // Gemini 차단은 가끔 우연이라 한 번 더, GPT·Claude 거절은 바로 다른 엔진으로
+      if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' ? 2 : 1)) throw new Refused(e.message);
       log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
       await sleep(3000);
     }
@@ -728,7 +788,7 @@ function showWork() {
   $('wTitle').textContent = work.title;
   const words = work.chapters.reduce((s, c) => s + c.paras.join(' ').split(' ').length, 0);
   $('wMeta').textContent = `${work.author ? work.author + ' · ' : ''}${work.chapters.length}챕터 · 약 ${words.toLocaleString()}단어`;
-  $('gloss').value = work.glossText || '';
+  showContext();
   $('from').max = $('to').max = work.chapters.length;
   $('from').value = 1;
   $('to').value = work.chapters.length;
@@ -821,7 +881,6 @@ async function makePlan() {
 // 작품 하나의 from~to 챕터 번역. P.pi(지금 쓰는 키·모델)는 다음 작품으로 이어진다.
 // 한도 소진 등 더 진행할 수 없으면 Fatal을 던진다.
 async function translateWork(w, from, to, P, withVocab) {
-  const gloss = parseGloss(w.glossText);
   let changed = 0;
   try {
     for (let ci = from - 1; ci < to; ci++) {
@@ -832,13 +891,31 @@ async function translateWork(w, from, to, P, withVocab) {
         if (stopReq) break;
         if (ch.chunks[k]) continue;
         const paras = ch.paras.slice(k * CHUNK, (k + 1) * CHUNK);
-        let r;
+        const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: prevKo(w, ci, k) };
+        let r, used = null;
         for (;;) {
           const p = P.plan[P.pi];
           try {
-            r = await translateChunk(p, paras, gloss, withVocab, P.pi < P.plan.length - 1, P);
+            r = await translateChunk(p, paras, ctx, withVocab, P.pi < P.plan.length - 1, P);
+            used = p;
             break;
           } catch (e) {
+            if (e instanceof Refused) {
+              // 이 묶음만 뒤쪽 엔진들로 다시 시도 (지금 쓰는 엔진은 그대로 유지)
+              log(`${p.label}가 이 부분(${ci + 1}챕터 ${k * CHUNK + 1}~${k * CHUNK + paras.length}문단)을 거절했습니다: ${e.message}`, true);
+              for (let j = P.pi + 1; j < P.plan.length && !r; j++) {
+                const q = P.plan[j];
+                if (q.p === p.p && q.k === p.k) continue;   // 같은 회사·같은 키의 다른 모델은 같은 기준이라 건너뜀
+                log(`이 부분만 ${q.label}로 다시 시도합니다${q.paid ? ' (유료)' : ''}`);
+                try { r = await translateChunk(q, paras, ctx, withVocab, true, P); used = q; }
+                catch (e2) { if (!(e2 instanceof Fatal || e2 instanceof Refused)) throw e2; log(`${q.label}: ${e2.message}`, true); }
+              }
+              if (!r && !stopReq) {
+                log('모든 엔진이 거절해 이 부분은 원문만 남깁니다.', true);
+                r = { ko: paras.map(() => '(번역되지 않음)'), vocab: [], failed: true };
+              }
+              break;
+            }
             if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) {
               const nx = P.plan[P.pi + 1];
               log(`${e instanceof Quota ? '한도 초과' : e instanceof BadKey ? '키 오류' : '모델 없음'}: ${p.label} → ${nx.label}로 전환`);
@@ -850,7 +927,8 @@ async function translateWork(w, from, to, P, withVocab) {
           }
         }
         if (!r) break;
-        r.model = P.plan[P.pi].m;
+        r.model = used ? used.m : P.plan[P.pi].m;
+        absorbContext(w, r);
         if (r.model !== P.model) r.alt = 1;   // 기본 모델이 아닌 예비 모델로 번역한 부분
         ch.chunks[k] = r;
         w.updated = Date.now();
@@ -1284,13 +1362,21 @@ $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 
 $('readBtn').addEventListener('click', async () => { if (!work) return; if (ghOn()) { try { await pullProgress(work); } catch (e) {} } openReader(); });
 $('wClose').addEventListener('click', closeWork);
 $('epub').addEventListener('click', () => buildEpub().catch(e => log(`EPUB 생성 실패: ${e.message}`, true)));
-$('gloss').addEventListener('input', () => {
+function showContext() {
   if (!work) return;
-  work.glossText = $('gloss').value;
-  work.updated = Date.now();
-  clearTimeout($('gloss')._t);
-  $('gloss')._t = setTimeout(() => db.put(work), 500);
-});
+  for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'card'], ['wSum', 'summary']]) {
+    if (document.activeElement !== $(id)) $(id).value = work[f] || '';
+  }
+}
+for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'card'], ['wSum', 'summary']]) {
+  $(id).addEventListener('input', () => {
+    if (!work) return;
+    work[f] = $(id).value;
+    work.updated = Date.now();
+    clearTimeout($(id)._t);
+    $(id)._t = setTimeout(() => db.put(work), 500);
+  });
+}
 document.addEventListener('visibilitychange', () => {
   keepAwake();
   if (document.visibilityState === 'hidden' && !$('reader').classList.contains('hidden')) { savePos(); flushProgress(); }
