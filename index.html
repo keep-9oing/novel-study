@@ -895,7 +895,7 @@ function setRunning(on) {
   running = on;
   $('start').disabled = on; $('stop').disabled = !on;
   $('allBtn').disabled = on; $('allStop').disabled = !on;
-  $('file').disabled = on; $('epub').disabled = on; $('readBtn').disabled = on; $('wClose').disabled = on;
+  $('file').disabled = on; $('epub').disabled = on; $('wClose').disabled = on;
 }
 async function keepAwake() {
   try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -1001,6 +1001,7 @@ async function translateWork(w, from, to, P, withVocab) {
         changed++;
         await db.put(w);
         renderProgress();
+        refreshReader(w, ci);
         await sleep(GAP_MS);
       }
       if (stopReq) break;
@@ -1123,7 +1124,7 @@ function applyReaderPrefs() {
   box.style.setProperty('--rs', rSize + 'px');
   $('rMode').textContent = (MODES.find(m => m[0] === rMode) || MODES[0])[1];
 }
-function renderChapter(ci, para) {
+function renderChapter(ci, para, keep) {
   rCh = ci;
   const ch = work.chapters[ci];
   const ko = chKo(ch), vocab = chVocab(ch), en = markTerms(ch.paras, vocab);
@@ -1144,10 +1145,21 @@ function renderChapter(ci, para) {
   $('rText').innerHTML = html;
   $('rCh').value = String(ci);
   const box = $('rText');
+  if (keep) {
+    box.scrollTop = keep.top;
+    keep.shown.forEach(i => { const e = document.getElementById('rp' + i); if (e) e.classList.add('show'); });
+    return;
+  }
   const el = para ? document.getElementById('rp' + para) : null;
   box.scrollTop = el ? el.offsetTop - box.offsetTop - 8 : 0;
   if (el) { el.classList.add('here'); setTimeout(() => el.classList.remove('here'), 2500); }
   savePos();
+}
+// 번역이 진행되는 동안 읽고 있는 챕터에 새 번역을 반영 (스크롤 위치·펼친 문단 유지)
+function refreshReader(w, ci) {
+  if (w !== work || $('reader').classList.contains('hidden') || rCh !== ci) return;
+  const box = $('rText');
+  renderChapter(ci, 0, { top: box.scrollTop, shown: [...box.querySelectorAll('.rp.show')].map(e => e.dataset.i) });
 }
 function currentPara() {
   const box = $('rText'), top = box.scrollTop + box.offsetTop;
@@ -1438,7 +1450,7 @@ $('start').addEventListener('click', () => { if (work && !running) run(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
-$('readBtn').addEventListener('click', async () => { if (!work) return; if (ghOn()) { try { await pullProgress(work); } catch (e) {} } openReader(); });
+$('readBtn').addEventListener('click', async () => { if (!work) return; if (ghOn() && !running) { try { await pullProgress(work); } catch (e) {} } openReader(); });
 $('wClose').addEventListener('click', closeWork);
 $('epub').addEventListener('click', () => buildEpub().catch(e => log(`EPUB 생성 실패: ${e.message}`, true)));
 function showContext() {
