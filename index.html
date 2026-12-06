@@ -46,6 +46,8 @@ dl.winfo dt{color:var(--mute);white-space:nowrap}
 dl.winfo dd{margin:0;overflow-wrap:anywhere}
 .wsum{font-size:15px;margin:10px 0;padding:8px 12px;border-left:3px solid var(--line)}
 .wsum p{margin:6px 0}
+.wsum .wko{color:var(--mute);font-size:.92em;font-family:system-ui,"Noto Sans KR",sans-serif}
+.m-en .wsum .wko{display:none}
 .rhead{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px}
 .rhead .rtitle{margin-bottom:2px}
 .rhead .rby{margin:0 0 8px;color:var(--mute)}
@@ -83,9 +85,14 @@ ul.lib li:first-child{border-top:0}
 .rp{margin:0 0 1.1em;cursor:pointer}
 .rp .en{margin:0}
 .rp .ko{margin:.35em 0 0;padding-left:.6em;border-left:2px solid var(--mute);font-size:.86em;line-height:1.6;color:var(--mute);font-family:system-ui,"Noto Sans KR",sans-serif}
-.m-tap .rp .ko,.m-en .rp .ko{display:none}
-.m-tap .rp.show .ko{display:block}
-.m-en .rp{cursor:default}
+.m-tap .rp .ko,.m-en .rp .ko,.m-tap .rn .ko,.m-en .rn .ko{display:none}
+.m-tap .rp.show .ko,.m-tap .rn.show .ko{display:block}
+.m-en .rp,.m-en .rn{cursor:default}
+.rnote{border-left:3px solid var(--line);padding:2px 0 2px 10px;margin:0 0 1.3em;font-size:.92em}
+.rnote>b{display:block;font-family:system-ui,"Noto Sans KR",sans-serif;font-size:.8em;color:var(--mute);margin-bottom:.4em}
+.rn{margin:0 0 .8em;cursor:pointer}
+.rn .en{margin:0}
+.rn .ko{margin:.35em 0 0;padding-left:.6em;border-left:2px solid var(--mute);font-size:.9em;line-height:1.6;color:var(--mute);font-family:system-ui,"Noto Sans KR",sans-serif}
 .rp.here{outline:1px dashed var(--mute);outline-offset:4px}
 .term{text-decoration:underline;text-decoration-style:dotted;cursor:help}
 .rvocab{border-top:1px dashed var(--mute);margin-top:2em;padding-top:1em;font-family:system-ui,"Noto Sans KR",sans-serif;font-size:.85em}
@@ -274,6 +281,25 @@ function parasFrom(el) {
   if (!out.length) out = (el.textContent || '').split(/\n\s*\n/).map(clean).filter(Boolean);
   return out;
 }
+// 챕터별 요약·노트: "Chapter Summary / Chapter Notes / Chapter End Notes" 제목 바로 뒤의 blockquote.
+// 앞쪽 요약·노트는 그 뒤에 오는 첫 본문의, 끝 노트는 그 앞의 마지막 본문의 것으로 본다.
+function chapterNotes(root, bodies) {
+  const out = bodies.map(() => ({}));
+  for (const el of root.querySelectorAll('p, b, strong, h2, h3, h4, dt')) {
+    const m = clean(el.textContent).replace(/:$/, '').toLowerCase().match(/^chapter (summary|notes?|end notes?)$/);
+    if (!m) continue;
+    const q = el.nextElementSibling;
+    if (!q || q.tagName !== 'BLOCKQUOTE') continue;
+    const key = m[1] === 'summary' ? 'summary' : /^end/.test(m[1]) ? 'end' : 'notes';
+    const txt = parasFrom(q).join('\n\n');
+    if (!txt) continue;
+    let idx = -1;
+    if (key === 'end') bodies.forEach((b, i) => { if (el.compareDocumentPosition(b) & 2) idx = i; });
+    else idx = bodies.findIndex(b => el.compareDocumentPosition(b) & 4);
+    if (idx >= 0 && !out[idx][key]) out[idx][key] = txt;
+  }
+  return out;
+}
 function headingFor(el, root) {
   let node = el;
   while (node && node !== root) {
@@ -281,7 +307,8 @@ function headingFor(el, root) {
     while (p) {
       if (p.matches('div.userstuff')) return '';
       const h = p.matches('h2,h3') ? p : p.querySelector('h2.heading, h2');
-      if (h) return clean(h.textContent);
+      // "Chapter Notes" 같은 노트 제목은 챕터 제목이 아니다
+      if (h && !/^chapter (summary|notes?|end notes?)$/i.test(clean(h.textContent).replace(/:$/, ''))) return clean(h.textContent);
       p = p.previousElementSibling;
     }
     node = node.parentElement;
@@ -337,8 +364,10 @@ function infoHtml(w, withSummary) {
   for (const [k, v] of i.tags) h += `<dt>${esc(TAG_KO[k] || k)}</dt><dd>${esc(v)}</dd>`;
   if (i.url) h += `<dt>원문</dt><dd><a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.url.replace(/^https?:\/\//, ''))}</a></dd>`;
   h += '</dl>';
-  if (withSummary && i.summary) h += `<div class="wsum"><b>Summary</b>${i.summary.split('\n\n').map(p => `<p lang="en">${esc(p)}</p>`).join('')}</div>`;
-  if (withSummary && i.notes) h += `<div class="wsum"><b>Notes</b>${i.notes.split('\n\n').map(p => `<p lang="en">${esc(p)}</p>`).join('')}</div>`;
+  const pairs = (en, ko) => { const k = ko ? String(ko).split('\n\n') : []; return en.split('\n\n').map((p, n) => `<p lang="en">${esc(p)}</p>${k[n] ? `<p class="wko" lang="ko">${esc(k[n])}</p>` : ''}`).join(''); };
+  const ik = w.infoKo || {};
+  if (withSummary && i.summary) h += `<div class="wsum"><b>Summary</b>${pairs(i.summary, ik.summary)}</div>`;
+  if (withSummary && i.notes) h += `<div class="wsum"><b>Notes</b>${pairs(i.notes, ik.notes)}</div>`;
   return h;
 }
 
@@ -358,13 +387,14 @@ function parseWork(name, text) {
   bodies = bodies.filter(b => !bodies.some(o => o !== b && o.contains(b)));
   if (!bodies.length) bodies = [root];
   const chapters = [];
+  const cnotes = chapterNotes(root, bodies);
   bodies.forEach((b, i) => {
     const paras = parasFrom(b);
     if (!paras.length) return;
     const t = headingFor(b, root) || (bodies.length > 1 ? `Chapter ${i + 1}` : title);
-    chapters.push({ title: t, paras });
+    chapters.push(Object.keys(cnotes[i]).length ? { title: t, paras, notes: cnotes[i] } : { title: t, paras });
   });
-  return { title, author, chapters, info: parseInfo(doc) };
+  return { title, author, chapters, info: parseInfo(doc), notesV: 1 };
 }
 
 /* ---------- 용어집 ---------- */
@@ -602,6 +632,47 @@ async function pickGptModel(key) {
   const pick = (base.length ? base : list).sort((a, b) => (b.created || 0) - (a.created || 0))[0];
   if (!pick) throw new Error('쓸 수 있는 GPT 모델이 없습니다');
   return pick.id;
+}
+// 작품 요약·작가 노트·챕터 노트 번역: 본문과 같은 엔진을 쓰되 이름표·작품 카드·줄거리는 건드리지 않는다
+async function translateExtra(w, texts, P) {
+  const out = [];
+  for (let k = 0; k < texts.length; k += CHUNK) {
+    const paras = texts.slice(k, k + CHUNK);
+    const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: [] };
+    let r;
+    for (;;) {
+      const p = P.plan[P.pi];
+      try { r = await translateChunk(p, paras, ctx, false, P.pi < P.plan.length - 1, P); break; }
+      catch (e) {
+        if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) { P.pi++; continue; }
+        if (e instanceof Refused) return null;   // 거절됨
+        throw e;
+      }
+    }
+    if (!r) return undefined;                     // 중지
+    out.push(...r.ko);
+  }
+  return out;
+}
+// ci가 -1이면 작품 요약·노트, 아니면 그 챕터의 요약·노트·끝 노트. 아직 번역 안 한 것만 번역한다.
+async function translateExtras(w, ci, P, save) {
+  const src = ci < 0 ? (w.info || {}) : (w.chapters[ci].notes || {});
+  const dst = ci < 0 ? (w.infoKo = w.infoKo || {}) : (w.chapters[ci].notesKo = w.chapters[ci].notesKo || {});
+  let n = 0;
+  for (const key of ['summary', 'notes', 'end']) {
+    const t = src[key];
+    if (!t || dst[key]) continue;
+    const texts = String(t).split('\n\n').map(x => x.trim()).filter(Boolean);
+    if (!texts.length) continue;
+    const ko = await translateExtra(w, texts, P);
+    if (ko === undefined) return n;
+    dst[key] = ko === null ? '(번역되지 않음)' : ko.join('\n\n');
+    w.updated = Date.now();
+    n++;
+    await save();
+    await sleep(GAP_MS);
+  }
+  return n;
 }
 function logUsage(P) {
   const rows = Object.entries(P.usage).filter(([, u]) => u.n);
@@ -958,9 +1029,14 @@ async function makePlan() {
 // 한도 소진 등 더 진행할 수 없으면 Fatal을 던진다.
 async function translateWork(w, from, to, P, withVocab) {
   let changed = 0;
+  const saveX = async () => { await db.put(w); renderProgress(); };
   try {
+    changed += await translateExtras(w, -1, P, saveX);
     for (let ci = from - 1; ci < to; ci++) {
+      if (stopReq) break;
       const ch = w.chapters[ci], n = chunkCount(ch);
+      changed += await translateExtras(w, ci, P, saveX);
+      if (stopReq) break;
       if (chDone(ch) === n) continue;
       log(`${ci + 1}챕터 "${ch.title}" (${ch.paras.length}문단)`);
       for (let k = 0; k < n; k++) {
@@ -1141,11 +1217,19 @@ function renderChapter(ci, para, keep) {
   const done = chDone(ch) === chunkCount(ch);
   let html = '';
   if (ci === 0) html += `<div class="rhead"><h1 class="rtitle">${esc(work.title)}</h1>${work.author ? `<p class="rby">by ${esc(work.author)}</p>` : ''}${infoHtml(work, true)}</div>`;
+  const nn = ch.notes || {}, nk = ch.notesKo || {};
+  const noteBlock = (label, en, kt) => {
+    if (!en) return '';
+    const k = kt ? String(kt).split('\n\n') : [];
+    return `<section class="rnote"><b>${label}</b>${en.split('\n\n').map((p, n) => `<div class="rn"><p class="en" lang="en">${esc(p)}</p>${k[n] ? `<p class="ko" lang="ko">${esc(k[n])}</p>` : ''}</div>`).join('')}</section>`;
+  };
   html += `<h1>${esc(ch.title)}</h1>`;
+  html += noteBlock('Chapter Summary', nn.summary, nk.summary) + noteBlock('Chapter Notes', nn.notes, nk.notes);
   if (!done) html += `<p class="note">${chDone(ch) ? '이 챕터는 일부만 번역되었습니다.' : '이 챕터는 아직 번역되지 않았습니다.'}</p>`;
   ch.paras.forEach((p, i) => {
     html += `<div class="rp" id="rp${i}" data-i="${i}"><p class="en">${en[i]}</p>${ko[i] ? `<p class="ko" lang="ko">${esc(ko[i])}</p>` : ''}</div>`;
   });
+  html += noteBlock('Chapter End Notes', nn.end, nk.end);
   if (vocab.length) {
     html += '<section class="rvocab"><b>Key Expressions</b>';
     vocab.forEach(v => { html += `<div><b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>- ${esc(v.note)}` : ''}</div>`; });
@@ -1253,7 +1337,7 @@ $('rText').addEventListener('click', e => {
   }
   $('rPop').classList.add('hidden');
   if (e.target.closest('[data-next]')) { renderChapter(rCh + 1, 0); return; }
-  const p = e.target.closest('.rp');
+  const p = e.target.closest('.rp, .rn');
   if (p && rMode === 'tap') p.classList.toggle('show');
 });
 $('rPop').addEventListener('click', () => $('rPop').classList.add('hidden'));
@@ -1274,7 +1358,8 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- EPUB ---------- */
-const EPUB_CSS = `body{font-family:serif;line-height:1.65;margin:0;padding:0 4%;color:#000}
+const EPUB_CSS = `.chnote{border-left:3px solid #aaa;padding-left:.6em;margin:0 0 1.2em}.chnote-h{font-weight:bold;font-size:.85em;color:#555;margin:.6em 0 .3em}
+body{font-family:serif;line-height:1.65;margin:0;padding:0 4%;color:#000}
 p{text-indent:0}
 h1.chapter-title{font-size:1.3em;border-bottom:1px solid #000;padding-bottom:.4em;margin-bottom:1.2em}
 .para-block{margin-bottom:1.1em;page-break-inside:avoid;break-inside:avoid}
@@ -1294,12 +1379,20 @@ const xhtml = (title, body) => `<?xml version="1.0" encoding="utf-8"?>
 function chapterBody(ch, withKo, withKe) {
   const ko = chKo(ch), vocab = chVocab(ch);
   const lower = ch.paras.map(p => p.toLowerCase());
+  const nn = ch.notes || {}, nk = ch.notesKo || {};
+  const noteBlock = (label, en, kt) => {
+    if (!en) return '';
+    const k = kt ? String(kt).split('\n\n') : [];
+    return `<div class="chnote"><p class="chnote-h">${label}</p>${en.split('\n\n').map((p, n) => `<div class="para-block"><p class="en">${esc(p)}</p>${withKo && k[n] ? `<p class="ko" lang="ko" xml:lang="ko">${esc(k[n])}</p>` : ''}</div>`).join('')}</div>`;
+  };
   let html = `<section epub:type="chapter"><h1 class="chapter-title">${esc(ch.title)}</h1>`;
+  html += noteBlock('Chapter Summary', nn.summary, nk.summary) + noteBlock('Chapter Notes', nn.notes, nk.notes);
   ch.paras.forEach((en, i) => {
     html += `<div class="para-block" id="p${i + 1}"><p class="en">${esc(en)}</p>`;
     if (withKo) html += `<p class="ko" lang="ko" xml:lang="ko">${esc(ko[i])}</p>`;
     html += '</div>';
   });
+  html += noteBlock('Chapter End Notes', nn.end, nk.end);
   if (withKe && vocab.length) {
     html += '<div class="vocab-section"><h2>Key Expressions</h2>';
     for (const v of vocab) {
@@ -1379,11 +1472,17 @@ async function addFile(f) {
   const id = await hashText(text);
   let w = await getWork(id);
   if (w) {
-    if (!w.info && !/\.txt$/i.test(f.name)) {
+    if ((!w.info || !w.notesV) && !/\.txt$/i.test(f.name)) {
       const pw = parseWork(f.name, text);
-      w.info = pw.info;
-      if (!w.author && pw.author) w.author = pw.author;
-      if (pw.title && pw.title !== f.name) w.title = pw.title;
+      if (!w.info) {
+        w.info = pw.info;
+        if (!w.author && pw.author) w.author = pw.author;
+        if (pw.title && pw.title !== f.name) w.title = pw.title;
+      }
+      if (!w.notesV) {
+        if (pw.chapters.length === w.chapters.length) pw.chapters.forEach((c, i) => { if (c.notes && !w.chapters[i].notes) w.chapters[i].notes = c.notes; });
+        w.notesV = 1;
+      }
       w.updated = Date.now();
       await db.put(w);
       ghLater(() => pushWork(w));
