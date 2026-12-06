@@ -1445,7 +1445,7 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 <spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
 </package>`);
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE' });
-  const name = (work.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '_study' : '_en') + '.epub';
+  const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '_study' : '_en') + '.epub';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
