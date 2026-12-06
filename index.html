@@ -41,6 +41,14 @@ button.sm{min-height:38px;font-size:14px;padding:6px 12px;flex:none}
 .chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;margin:8px 0;min-height:36px}
 .chk input{width:20px;height:20px}
 .meta{font-size:15px;color:var(--mute);margin:-4px 0 6px}
+dl.winfo{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0;font-size:14px}
+dl.winfo dt{color:var(--mute);white-space:nowrap}
+dl.winfo dd{margin:0;overflow-wrap:anywhere}
+.wsum{font-size:15px;margin:10px 0;padding:8px 12px;border-left:3px solid var(--line)}
+.wsum p{margin:6px 0}
+.rhead{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px}
+.rhead .rtitle{margin-bottom:2px}
+.rhead .rby{margin:0 0 8px;color:var(--mute)}
 .track{height:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:12px 0 6px}
 .fill{height:100%;width:0;background:var(--acc)}
 .stat{font-size:14px;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
@@ -133,6 +141,7 @@ ul.lib li:first-child{border-top:0}
 <section class="card hidden" id="workCard">
 <h2><span id="wTitle"></span><button class="sm" id="wClose" type="button">닫기</button></h2>
 <p class="meta" id="wMeta"></p>
+<details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
 <div class="track"><div class="fill" id="fill"></div></div>
 <div class="stat"><span id="statL"></span><span id="statR"></span></div>
@@ -277,6 +286,60 @@ function headingFor(el, root) {
   }
   return '';
 }
+// AO3 다운로드 HTML 머리말(#preface)에서 작품 정보 꺼내기
+function parseInfo(doc) {
+  const pre = doc.querySelector('#preface') || doc;
+  const info = { tags: [], summary: '', notes: '', url: '', published: '', updated: '', completed: '', words: '', chapters: '' };
+  const link = [...pre.querySelectorAll('a[href]')].find(a => /archiveofourown\.org\/works\/\d+/.test(a.getAttribute('href')));
+  if (link) info.url = link.getAttribute('href').replace(/^http:/, 'https:');
+  for (const dt of pre.querySelectorAll('dl dt')) {
+    const dd = dt.nextElementSibling;
+    if (!dd || dd.tagName !== 'DD') continue;
+    const k = clean(dt.textContent).replace(/:$/, '');
+    if (/^stats$/i.test(k)) {
+      const t = clean(dd.textContent);
+      const g = re => { const m = t.match(re); return m ? m[1] : ''; };
+      info.published = g(/Published:\s*(\d{4}-\d{2}-\d{2})/i);
+      info.updated = g(/Updated:\s*(\d{4}-\d{2}-\d{2})/i);
+      info.completed = g(/Completed:\s*(\d{4}-\d{2}-\d{2})/i);
+      info.words = g(/Words:\s*([\d,]+)/i);
+      info.chapters = g(/Chapters:\s*([\d?]+\/[\d?]+)/i);
+      continue;
+    }
+    const links = [...dd.querySelectorAll('a')].map(a => clean(a.textContent)).filter(Boolean);
+    const v = links.length ? links.join(', ') : clean(dd.textContent);
+    if (k && v) info.tags.push([k, v]);
+  }
+  // "Summary" / "Notes" 다음에 오는 blockquote
+  for (const p of pre.querySelectorAll('p, b, h2, h3')) {
+    const label = clean(p.textContent).replace(/:$/, '').toLowerCase();
+    let q = p.nextElementSibling;
+    if (!q || q.tagName !== 'BLOCKQUOTE') continue;
+    const txt = parasFrom(q).join('\n\n');
+    if (label === 'summary' && !info.summary) info.summary = txt;
+    else if (/^notes?$/.test(label) && !info.notes) info.notes = txt;
+  }
+  return info;
+}
+const TAG_KO = { 'Rating': '등급', 'Archive Warning': '경고', 'Archive Warnings': '경고', 'Category': '분류', 'Fandom': '팬덤', 'Fandoms': '팬덤', 'Relationship': '관계', 'Relationships': '관계', 'Character': '등장인물', 'Characters': '등장인물', 'Additional Tags': '태그', 'Freeform': '태그', 'Language': '언어', 'Series': '시리즈', 'Collections': '컬렉션' };
+// 작품 정보 HTML (작품 화면·읽기 화면 공용)
+function infoHtml(w, withSummary) {
+  const i = w.info;
+  if (!i) return '';
+  const dates = [i.published && `게시 ${i.published}`, i.updated && `업데이트 ${i.updated}`, i.completed && `완결 ${i.completed}`].filter(Boolean).join(' · ');
+  const stats = [i.words && `${i.words}단어`, i.chapters && `${i.chapters}챕터`].filter(Boolean).join(' · ');
+  let h = '<dl class="winfo">';
+  if (w.author) h += `<dt>작가</dt><dd>${esc(w.author)}</dd>`;
+  if (dates) h += `<dt>날짜</dt><dd>${esc(dates)}</dd>`;
+  if (stats) h += `<dt>분량</dt><dd>${esc(stats)}</dd>`;
+  for (const [k, v] of i.tags) h += `<dt>${esc(TAG_KO[k] || k)}</dt><dd>${esc(v)}</dd>`;
+  if (i.url) h += `<dt>원문</dt><dd><a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.url.replace(/^https?:\/\//, ''))}</a></dd>`;
+  h += '</dl>';
+  if (withSummary && i.summary) h += `<div class="wsum"><b>Summary</b>${i.summary.split('\n\n').map(p => `<p lang="en">${esc(p)}</p>`).join('')}</div>`;
+  if (withSummary && i.notes) h += `<div class="wsum"><b>Notes</b>${i.notes.split('\n\n').map(p => `<p lang="en">${esc(p)}</p>`).join('')}</div>`;
+  return h;
+}
+
 function parseWork(name, text) {
   if (/\.txt$/i.test(name)) {
     const paras = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(clean).filter(Boolean);
@@ -299,7 +362,7 @@ function parseWork(name, text) {
     const t = headingFor(b, root) || (bodies.length > 1 ? `Chapter ${i + 1}` : title);
     chapters.push({ title: t, paras });
   });
-  return { title, author, chapters };
+  return { title, author, chapters, info: parseInfo(doc) };
 }
 
 /* ---------- 용어집 ---------- */
@@ -655,7 +718,8 @@ const chDone = ch => Object.keys(ch.chunks).length;
 function entryOf(w) {
   const total = w.chapters.reduce((s, c) => s + chunkCount(c), 0), done = w.chapters.reduce((s, c) => s + chDone(c), 0);
   const alt = w.chapters.reduce((s, c) => s + Object.values(c.chunks).filter(x => x && x.alt).length, 0);
-  return { id: w.id, title: w.title, author: w.author || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0 };
+  const inf = w.info || {};
+  return { id: w.id, title: w.title, author: w.author || '', date: inf.updated || inf.published || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0 };
 }
 async function pullIndex() {
   const t = await ghGetText('index.json');
@@ -755,7 +819,7 @@ async function renderLibrary() {
     const pct = it.total ? Math.round(it.done / it.total * 100) : 0;
     const pos = (it.reading && it.reading.ch != null ? ` · ${it.reading.ch + 1}장 읽는 중` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
     const tag = it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
-    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
+    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
 <div class="lb"><button class="sm pri" type="button" data-a="read">읽기</button><button class="sm" type="button" data-a="open">번역·관리</button><button class="sm" type="button" data-a="del">삭제</button></div>`;
     li.querySelector('.lt').textContent = it.title;
     li.addEventListener('click', async e => {
@@ -787,7 +851,9 @@ function showWork() {
   $('workCard').classList.remove('hidden');
   $('wTitle').textContent = work.title;
   const words = work.chapters.reduce((s, c) => s + c.paras.join(' ').split(' ').length, 0);
-  $('wMeta').textContent = `${work.author ? work.author + ' · ' : ''}${work.chapters.length}챕터 · 약 ${words.toLocaleString()}단어`;
+  const inf = work.info || {};
+  $('wMeta').textContent = [work.author, inf.updated || inf.published ? `${inf.updated ? '업데이트' : '게시'} ${inf.updated || inf.published}` : '', `${work.chapters.length}챕터`, `약 ${words.toLocaleString()}단어`].filter(Boolean).join(' · ');
+  $('wInfo').innerHTML = infoHtml(work, true) || '<p class="note">작품 정보가 없습니다. AO3에서 받은 같은 HTML 파일을 다시 선택하면 채워집니다.</p>';
   showContext();
   $('from').max = $('to').max = work.chapters.length;
   $('from').value = 1;
@@ -1062,7 +1128,9 @@ function renderChapter(ci, para) {
   const ch = work.chapters[ci];
   const ko = chKo(ch), vocab = chVocab(ch), en = markTerms(ch.paras, vocab);
   const done = chDone(ch) === chunkCount(ch);
-  let html = `<h1>${esc(ch.title)}</h1>`;
+  let html = '';
+  if (ci === 0) html += `<div class="rhead"><h1 class="rtitle">${esc(work.title)}</h1>${work.author ? `<p class="rby">by ${esc(work.author)}</p>` : ''}${infoHtml(work, true)}</div>`;
+  html += `<h1>${esc(ch.title)}</h1>`;
   if (!done) html += `<p class="note">${chDone(ch) ? '이 챕터는 일부만 번역되었습니다.' : '이 챕터는 아직 번역되지 않았습니다.'}</p>`;
   ch.paras.forEach((p, i) => {
     html += `<div class="rp" id="rp${i}" data-i="${i}"><p class="en">${en[i]}</p>${ko[i] ? `<p class="ko" lang="ko">${esc(ko[i])}</p>` : ''}</div>`;
@@ -1288,7 +1356,18 @@ async function addFile(f) {
   const text = await f.text();
   const id = await hashText(text);
   let w = await getWork(id);
-  if (w) return { w, isNew: false };
+  if (w) {
+    if (!w.info && !/\.txt$/i.test(f.name)) {
+      const pw = parseWork(f.name, text);
+      w.info = pw.info;
+      if (!w.author && pw.author) w.author = pw.author;
+      if (pw.title && pw.title !== f.name) w.title = pw.title;
+      w.updated = Date.now();
+      await db.put(w);
+      ghLater(() => pushWork(w));
+    }
+    return { w, isNew: false };
+  }
   const parsed = parseWork(f.name, text);
   if (!parsed.chapters.length) return { w: null };
   w = Object.assign({ id }, parsed, { fileName: f.name, glossText: '', added: Date.now(), updated: Date.now(), chapters: parsed.chapters.map(c => Object.assign({}, c, { chunks: {} })) });
