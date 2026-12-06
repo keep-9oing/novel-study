@@ -143,6 +143,8 @@ ul.lib li:first-child{border-top:0}
 <p class="meta" id="wMeta"></p>
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
+<div class="row"><button id="srvBtn" type="button">서버에서 번역</button><button id="srvGet" type="button">서버 결과 받기</button></div>
+<p class="note">서버 번역은 GitHub에서 대신 번역해서 폰을 꺼도 됩니다. 시작하고 몇 분~몇 시간 뒤에 [서버 결과 받기]를 누르세요. (처음 한 번: GitHub 토큰에 Actions 읽기/쓰기 권한, 저장소에 GEMINI_API_KEY 비밀값 필요)</p>
 <div class="track"><div class="fill" id="fill"></div></div>
 <div class="stat"><span id="statL"></span><span id="statR"></span></div>
 <p class="note">번역 중에는 화면을 켜 두세요. 중간에 멈춰도 다시 누르면 이어서 합니다.</p>
@@ -895,7 +897,7 @@ function setRunning(on) {
   running = on;
   $('start').disabled = on; $('stop').disabled = !on;
   $('allBtn').disabled = on; $('allStop').disabled = !on;
-  $('file').disabled = on; $('epub').disabled = on; $('wClose').disabled = on;
+  $('file').disabled = on; $('epub').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on;
 }
 async function keepAwake() {
   try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -1446,6 +1448,42 @@ $('ghTest').addEventListener('click', () => {
   });
 });
 $('refresh').addEventListener('click', () => { if (!running) ghLater(syncNow); });
+async function ghDispatch(inputs) {
+  const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/workflows/translate.yml/dispatches`, { method: 'POST', body: { ref: 'main', inputs } });
+  if (r.status === 204) return;
+  let m = '';
+  try { m = (await r.json()).message || ''; } catch (e) {}
+  if (r.status === 403 || r.status === 404 || r.status === 422) throw new GhError(r.status, `서버 번역을 시작하지 못했습니다 (${r.status}). 토큰에 Actions 읽기/쓰기 권한이 있어야 하고 저장소에 translate.yml이 있어야 합니다. ${m}`);
+  throw await ghFail(r);
+}
+$('srvBtn').addEventListener('click', async () => {
+  if (!work || running) return;
+  if (!ghOn()) { log('서버 번역은 GitHub 토큰이 필요합니다. 설정에서 넣어 주세요.', true); return; }
+  const w = work;
+  const from = Math.max(1, +$('from').value || 1), to = Math.min(w.chapters.length, +$('to').value || w.chapters.length);
+  try {
+    log('작품과 번역 노트를 GitHub에 올리는 중…');
+    w.updated = Date.now();
+    await db.put(w);
+    await ghQueue;
+    await pushWork(w);
+    await ghDispatch({ work_id: w.id, from: String(from), to: String(to), vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
+    log(`서버 번역을 시작했습니다 (${from}~${to}챕터). 폰을 꺼도 됩니다. 나중에 [서버 결과 받기]를 누르세요.`);
+  } catch (e) { log(e.message, true); }
+});
+$('srvGet').addEventListener('click', async () => {
+  if (!work || running) return;
+  if (!ghOn()) { log('GitHub 토큰이 필요합니다.', true); return; }
+  try {
+    await ghQueue;
+    await pullIndex();
+    const id = work.id, remote = remoteIndex.find(e => e.id === id);
+    if (!remote) { log('GitHub에서 이 작품을 찾지 못했습니다.', true); return; }
+    if ((remote.updated || 0) <= (work.updated || 0)) { log(`새 결과가 없습니다. (서버 ${remote.done}/${remote.total} 묶음)`); return; }
+    const w = await fetchWork(id);
+    if (w) { work = w; showWork(); log(`서버 번역 결과를 받았습니다. (${remote.done}/${remote.total} 묶음)`); }
+  } catch (e) { log(e.message, true); }
+});
 $('start').addEventListener('click', () => { if (work && !running) run(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
