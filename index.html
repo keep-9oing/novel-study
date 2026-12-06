@@ -175,6 +175,7 @@ ul.lib li:first-child{border-top:0}
 <label class="chk"><input id="optKo" type="checkbox" checked> 한국어 번역 넣기 (끄면 영어 원문만)</label>
 <label class="chk"><input id="optKe" type="checkbox" checked> 챕터 끝 Key Expressions 넣기</label>
 <button id="epub" type="button" style="width:100%">EPUB 저장</button>
+<button id="epubShare" type="button" style="width:100%;margin-top:6px">EPUB 공유 (OneDrive 앱으로 바로 보내기)</button>
 </details>
 </section>
 
@@ -968,7 +969,7 @@ function setRunning(on) {
   running = on;
   $('start').disabled = on; $('stop').disabled = !on;
   $('allBtn').disabled = on; $('allStop').disabled = !on;
-  $('file').disabled = on; $('epub').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on;
+  $('file').disabled = on; $('epub').disabled = on; $('epubShare').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on;
 }
 async function keepAwake() {
   try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -1407,7 +1408,7 @@ function chapterBody(ch, withKo, withKe) {
   }
   return html + '</section>';
 }
-async function buildEpub() {
+async function buildEpub(share) {
   if (!work) return;
   if (!window.JSZip) { log('EPUB 도구를 불러오지 못했습니다. 인터넷 연결 후 새로고침하세요.', true); return; }
   const chs = work.chapters.filter(ch => chDone(ch) === chunkCount(ch));
@@ -1446,6 +1447,14 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 </package>`);
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE' });
   const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '_study' : '_en') + '.epub';
+  // 공유: 폰의 공유 화면을 열어 OneDrive 등으로 바로 보낸다 (지원하지 않으면 그냥 저장)
+  if (share) {
+    const file = new File([blob], name, { type: 'application/epub+zip' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); log(`EPUB 공유: ${name} (${chs.length}챕터)`); return; }
+      catch (e) { if (e && e.name === 'AbortError') { log('공유를 취소했습니다.'); return; } log(`공유하지 못해 저장으로 바꿉니다: ${e.message}`, true); }
+    } else log('이 브라우저는 EPUB 파일 공유를 지원하지 않아 저장으로 바꿉니다.', true);
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -1620,6 +1629,7 @@ $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 
 $('readBtn').addEventListener('click', async () => { if (!work) return; if (ghOn() && !running) { try { await pullProgress(work); } catch (e) {} } openReader(); });
 $('wClose').addEventListener('click', closeWork);
 $('epub').addEventListener('click', () => buildEpub().catch(e => log(`EPUB 생성 실패: ${e.message}`, true)));
+$('epubShare').addEventListener('click', () => buildEpub(true).catch(e => log(`EPUB 생성 실패: ${e.message}`, true)));
 function showContext() {
   if (!work) return;
   for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'card'], ['wSum', 'summary']]) {
