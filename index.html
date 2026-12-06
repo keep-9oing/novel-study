@@ -487,6 +487,14 @@ function absorbContext(w, r) {
 class Fatal extends Error {}
 class Quota extends Fatal {}      // 이 모델/키의 무료 한도 소진 → 다음 후보로
 class NoModel extends Fatal {}    // 모델 이름 없음 → 다음 후보로
+class Busy extends NoModel {}     // 서버가 계속 혼잡(503) → 이 묶음만 다음 모델로, 잠시 뒤 원래 모델로 복귀
+// 다음 후보로 넘어간다. 혼잡(503)이면 5분 동안만 다른 모델을 쓰고 원래 모델로 돌아온다.
+function planAdvance(P, e) {
+  if (e instanceof Busy) { if (P.retryAt == null) P.retryAt = P.pi; P.coolUntil = Date.now() + 300000; }
+  else P.retryAt = null;
+  P.pi++;
+}
+function planHome(P) { if (P.retryAt != null && Date.now() > P.coolUntil) { P.pi = P.retryAt; P.retryAt = null; } }
 class Blocked extends Error {}
 class Refused extends Error {}   // 이 엔진이 내용 때문에 번역을 거절 → 이 부분만 다른 엔진으로
 /* ---------- 번역 엔진: Gemini · GPT · Claude ---------- */
@@ -581,7 +589,7 @@ async function errorOf(step, res) {
   return out;
 }
 async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
-  let n429 = 0, blocked = 0;
+  let n429 = 0, blocked = 0, n5xx = 0;
   const req = buildRequest(step, buildPrompt(paras, ctx, withVocab));
   for (let a = 1; a <= MAX_TRY; a++) {
     if (stopReq) return null;
@@ -602,6 +610,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
         if (e.st === 429 && (wait > 180000 || a === MAX_TRY || (canFallback && ++n429 >= 2))) {
           throw new Quota(`${step.label} 사용 한도에 도달했습니다. 잠시 후(또는 내일) 다시 누르면 이어서 진행합니다.`);
         }
+        if (e.st >= 500 && canFallback && ++n5xx >= 2) throw new Busy(`${step.label} 서버가 계속 혼잡합니다.`);
         if (wait > 180000 || a === MAX_TRY) throw new Fatal(`${PROV_NAME[step.p]} 서버 오류(${e.st})가 계속됩니다. 잠시 후 다시 시도하세요.`);
         log(`[${e.st}] ${e.st === 429 ? '사용량 제한' : '서버 혼잡'} → ${Math.round(wait / 1000)}초 후 재시도 (${a}/${MAX_TRY})`);
         await sleep(wait);
@@ -641,11 +650,12 @@ async function translateExtra(w, texts, P) {
     const paras = texts.slice(k, k + CHUNK);
     const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: [] };
     let r;
+    planHome(P);
     for (;;) {
       const p = P.plan[P.pi];
       try { r = await translateChunk(p, paras, ctx, false, P.pi < P.plan.length - 1, P); break; }
       catch (e) {
-        if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) { P.pi++; continue; }
+        if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) { planAdvance(P, e); continue; }
         if (e instanceof Refused) return null;   // 거절됨
         throw e;
       }
@@ -1046,6 +1056,7 @@ async function translateWork(w, from, to, P, withVocab) {
         const paras = ch.paras.slice(k * CHUNK, (k + 1) * CHUNK);
         const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: prevKo(w, ci, k) };
         let r, used = null;
+        planHome(P);
         for (;;) {
           const p = P.plan[P.pi];
           try {
@@ -1071,9 +1082,9 @@ async function translateWork(w, from, to, P, withVocab) {
             }
             if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) {
               const nx = P.plan[P.pi + 1];
-              log(`${e instanceof Quota ? '한도 초과' : e instanceof BadKey ? '키 오류' : '모델 없음'}: ${p.label} → ${nx.label}로 전환`);
+              log(`${e instanceof Quota ? '한도 초과' : e instanceof BadKey ? '키 오류' : e instanceof Busy ? '서버 혼잡' : '모델 없음'}: ${p.label} → ${nx.label}로 전환`);
               if (nx.paid && !p.paid) log(`유료 키로 전환합니다: ${nx.label} (쓴 만큼 요금이 나갑니다)`, true);
-              P.pi++;
+              planAdvance(P, e);
               continue;
             }
             throw e;
