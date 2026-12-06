@@ -1,0 +1,14 @@
+{
+  "name": "학습 서재",
+  "short_name": "학습 서재",
+  "description": "AO3 웹소설 영한 학습 번역 서재",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2433c9",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

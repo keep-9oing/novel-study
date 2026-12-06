@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2433c9">
+<title>학습 서재</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* 색 변수: 오래된 이북리더기 브라우저도 읽을 수 있게 light-dark() 대신 미디어 쿼리 사용 */
+:root{color-scheme:light dark;--bg:#ffffff;--ink:#15171b;--mute:#4a505c;--line:#d5d8de;--panel:#f2f3f6;--acc:#2433c9;--accink:#ffffff;--accbg:#eaecff;--bad:#b42318;--good:#067647}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--ink:#e8eaee;--mute:#a3aab6;--line:#2a2e37;--panel:#171a21;--acc:#93a2ff;--accink:#0f1115;--accbg:#1c2140;--bad:#fca5a5;--good:#86efac}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Noto Sans KR","Apple SD Gothic Neo",sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:0 16px 48px}
+header{padding:20px 0 4px;display:flex;align-items:center;gap:10px}
+header h1{flex:1;font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:0}
+.sync{font-size:13px;color:var(--mute);margin:0 0 4px;min-height:20px}
+.sync.bad,.msg.bad{color:var(--bad)}
+.msg{font-size:14px;color:var(--mute);margin:4px 0 0;min-height:0}
+.card{border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0;background:var(--bg)}
+.card h2{font-size:18px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h2 small{font-size:13px;font-weight:400;color:var(--mute)}
+.card h3{font-size:15px;margin:18px 0 0;color:var(--mute)}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input[type=text],input[type=password],input[type=number],textarea{width:100%;font-size:16px;line-height:1.4;font-family:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+textarea{min-height:100px;font-family:ui-monospace,Menlo,monospace;font-size:15px}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1 1 120px}
+button{font-weight:600;font-size:16px;font-family:inherit;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:10px 16px;cursor:pointer}
+button.pri{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+button.sm{min-height:38px;font-size:14px;padding:6px 12px;flex:none}
+.file{display:block;text-align:center;border:2px dashed var(--line);border-radius:12px;padding:18px 12px;font-weight:600;cursor:pointer;color:var(--acc);margin:10px 0 0}
+.file input{display:none}
+.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;margin:8px 0;min-height:36px}
+.chk input{width:20px;height:20px}
+.meta{font-size:15px;color:var(--mute);margin:-4px 0 6px}
+.track{height:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:12px 0 6px}
+.fill{height:100%;width:0;background:var(--acc)}
+.stat{font-size:14px;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+ul.chs{list-style:none;padding:0;margin:10px 0 0;max-height:240px;overflow:auto;border-top:1px solid var(--line)}
+ul.chs li{display:flex;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:14px}
+ul.chs li span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ul.chs .tag{flex:none;margin-left:auto;font-size:12px;color:var(--mute);border:1px dashed var(--line);border-radius:6px;padding:0 6px;white-space:nowrap}
+.pill{flex:none;font-size:12px;border-radius:20px;padding:1px 8px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.pill.done{border-color:var(--good);color:var(--good)}
+.pill.part{border-color:var(--acc);color:var(--acc)}
+.log{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--panel);border-radius:10px;padding:10px 12px;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:var(--mute)}
+.log .e{color:var(--bad)}
+.note{font-size:14px;color:var(--mute);margin:10px 0 0}
+ul.lib{list-style:none;padding:0;margin:0}
+ul.lib li{padding:12px 0;border-top:1px solid var(--line)}
+ul.lib li:first-child{border-top:0}
+.lt{font-size:17px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.ls{font-size:14px;color:var(--mute);margin:2px 0 8px}
+.ls .tag{border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:4px;font-size:12px}
+.lb{display:flex;gap:8px;flex-wrap:wrap}
+.empty{color:var(--mute);font-size:15px;margin:4px 0}
+.hidden{display:none!important}
+/* 읽기 모드: 전자잉크/폰 공용, 애니메이션 없음 */
+.reader{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
+.rbar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--ink);flex-wrap:wrap}
+.rbar select{flex:1 1 140px;font-size:15px;font-family:inherit;min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:4px 8px}
+.rmarks{border-bottom:1px solid var(--line);padding:8px 16px;max-height:40vh;overflow:auto;font-size:15px}
+.rmarks .mk{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.rmarks .mk span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.rtext{flex:1;overflow:auto;padding:12px 5% 40px;font-family:Georgia,"Noto Serif KR",serif;font-size:var(--rs,19px);line-height:1.7;max-width:46em;margin:0 auto;width:100%}
+.rtext h1{font-size:1.3em;line-height:1.3;border-bottom:1px solid var(--ink);padding-bottom:.4em}
+.rp{margin:0 0 1.1em;cursor:pointer}
+.rp .en{margin:0}
+.rp .ko{margin:.35em 0 0;padding-left:.6em;border-left:2px solid var(--mute);font-size:.86em;line-height:1.6;color:var(--mute);font-family:system-ui,"Noto Sans KR",sans-serif}
+.m-tap .rp .ko,.m-en .rp .ko{display:none}
+.m-tap .rp.show .ko{display:block}
+.m-en .rp{cursor:default}
+.rp.here{outline:1px dashed var(--mute);outline-offset:4px}
+.term{text-decoration:underline;text-decoration-style:dotted;cursor:help}
+.rvocab{border-top:1px dashed var(--mute);margin-top:2em;padding-top:1em;font-family:system-ui,"Noto Sans KR",sans-serif;font-size:.85em}
+.rvocab div{margin:0 0 .7em}
+.rnext{margin:2em 0;width:100%}
+.rnav{display:flex;border-top:1px solid var(--ink)}
+.rnav button{flex:1;border-radius:0;border:0;border-right:1px solid var(--line);min-height:52px}
+.rpop{position:fixed;left:12px;right:12px;bottom:64px;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:16px;z-index:30}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>학습 서재</h1>
+<button class="sm" id="refresh" type="button">새로고침</button>
+<button class="sm" id="setBtn" type="button">설정</button>
+</header>
+<p class="sync" id="sync"></p>
+
+<section class="card hidden" id="setCard">
+<h2>설정</h2>
+<label for="key">Gemini API 키 (이 기기 브라우저에만 저장)</label>
+<div class="row"><input id="key" type="password" autocomplete="off" placeholder="AIza..."><button class="sm" id="showKey" type="button">보기</button></div>
+<label for="key2">예비 API 키 (선택: 결제 연결된 유료 키 권장)</label>
+<input id="key2" type="password" autocomplete="off" placeholder="무료 한도가 다 되면 이 키로 이어서 번역">
+<label for="model">모델</label>
+<input id="model" type="text" autocomplete="off">
+<label for="fallback">예비 모델 (한도가 다 되면 순서대로 전환. "자동"이면 쓸 수 있는 Gemini 모델을 모두 찾아 씀, 직접 정하려면 쉼표로 구분)</label>
+<input id="fallback" type="text" autocomplete="off">
+<h3>GitHub 동기화 (선택)</h3>
+<label for="ghToken">GitHub 토큰 (novel-study-data 저장소 전용)</label>
+<input id="ghToken" type="password" autocomplete="off" placeholder="github_pat_...">
+<label for="ghRepo">번역본 저장소 이름 (비공개)</label>
+<input id="ghRepo" type="text" autocomplete="off">
+<div class="row" style="margin-top:12px"><button class="pri" id="ghTest" type="button">저장하고 연결 확인</button></div>
+<p class="note">키 발급: <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a></p>
+</section>
+
+<section class="card">
+<h2>서재</h2>
+<div class="row" style="margin-bottom:6px"><button id="allBtn" type="button">남은 작품 모두 번역</button><button id="allStop" type="button" disabled>중지</button></div>
+<ul class="lib" id="lib"></ul>
+<p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
+</section>
+
+<section class="card hidden" id="workCard">
+<h2><span id="wTitle"></span><button class="sm" id="wClose" type="button">닫기</button></h2>
+<p class="meta" id="wMeta"></p>
+<div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
+<div class="track"><div class="fill" id="fill"></div></div>
+<div class="stat"><span id="statL"></span><span id="statR"></span></div>
+<p class="note">번역 중에는 화면을 켜 두세요. 중간에 멈춰도 다시 누르면 이어서 합니다.</p>
+<details>
+<summary style="cursor:pointer;font-weight:600;min-height:36px;margin-top:10px">번역 옵션 · 용어집</summary>
+<div class="row"><div><label for="from">시작 챕터</label><input id="from" type="number" min="1" inputmode="numeric"></div><div><label for="to">끝 챕터</label><input id="to" type="number" min="1" inputmode="numeric"></div></div>
+<label class="chk"><input id="optVocab" type="checkbox" checked> 영어 표현 노트 만들기</label>
+<label for="gloss">용어집 (한 줄에 하나: 영어 = 한국어)</label>
+<textarea id="gloss" placeholder="Arthur = 아서&#10;Silver Ward = 실버 워드"></textarea>
+</details>
+<ul class="chs" id="chs"></ul>
+<div class="log" id="log"></div>
+<details>
+<summary style="cursor:pointer;font-weight:600;min-height:36px;margin-top:10px">EPUB으로 저장 (Play 북 등)</summary>
+<label class="chk"><input id="optKo" type="checkbox" checked> 한국어 번역 넣기 (끄면 영어 원문만)</label>
+<label class="chk"><input id="optKe" type="checkbox" checked> 챕터 끝 Key Expressions 넣기</label>
+<button id="epub" type="button" style="width:100%">EPUB 저장</button>
+</details>
+</section>
+
+<section class="card">
+<h2>새 작품 추가</h2>
+<label for="ao3">AO3 작품 링크</label>
+<div class="row"><input id="ao3" type="text" inputmode="url" autocomplete="off" placeholder="https://archiveofourown.org/works/12345"><button class="sm" id="ao3Go" type="button">HTML 받기</button></div>
+<label class="file">받은 HTML 파일 선택 (여러 개 가능)<input id="file" type="file" multiple accept=".html,.htm,.txt,text/html,text/plain"></label>
+<p class="msg" id="msg"></p>
+</section>
+</div>
+
+<div id="reader" class="reader hidden" role="dialog" aria-label="읽기 모드">
+<div class="rbar">
+<button class="sm" id="rClose" type="button">닫기</button>
+<select id="rCh" aria-label="챕터"></select>
+<button class="sm" id="rMode" type="button"></button>
+<button class="sm" id="rSmall" type="button" aria-label="글자 작게">가-</button>
+<button class="sm" id="rBig" type="button" aria-label="글자 크게">가+</button>
+<button class="sm" id="rMarkBtn" type="button">책갈피</button>
+</div>
+<div id="rMarks" class="rmarks hidden"></div>
+<article id="rText" class="rtext"></article>
+<div class="rnav"><button id="rUp" type="button">▲ 이전 화면</button><button id="rDown" type="button">다음 화면 ▼</button></div>
+<div id="rPop" class="rpop hidden" role="status"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_FALLBACK = '자동';
+const OLD_FALLBACK = 'gemini-flash-lite-latest, gemini-2.5-flash-lite';
+const CHUNK = 8;            // 한 번에 보내는 문단 수
+const GAP_MS = 7000;        // 무료 등급 호출 간격
+const MAX_TRY = 5;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+
+/* ---------- IndexedDB: 이 기기의 작품 보관함 ---------- */
+let dbp = null;
+const openDb = () => dbp || (dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('novel-study', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('works', { keyPath: 'id' });
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+}));
+const dbDo = async (mode, fn) => {
+  const d = await openDb();
+  return new Promise((res, rej) => {
+    const t = d.transaction('works', mode);
+    const req = fn(t.objectStore('works'));
+    t.oncomplete = () => res(req ? req.result : undefined);
+    t.onerror = () => rej(t.error);
+  });
+};
+const db = {
+  get: id => dbDo('readonly', s => s.get(id)),
+  put: w => dbDo('readwrite', s => s.put(w)),
+  del: id => dbDo('readwrite', s => s.delete(id)),
+  all: () => dbDo('readonly', s => s.getAll())
+};
+
+/* ---------- 유틸 ---------- */
+const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+const esc = s => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+let stopReq = false;
+const sleep = ms => new Promise(res => {
+  const end = Date.now() + ms;
+  const tick = () => (stopReq || Date.now() >= end) ? res() : setTimeout(tick, 300);
+  tick();
+});
+const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+async function hashText(t) {
+  if (window.crypto && crypto.subtle) {
+    const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t));
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16) + t.length.toString(16);
+}
+function log(msg, isErr) {
+  const box = $('log');
+  const line = document.createElement('div');
+  if (isErr) line.className = 'e';
+  line.textContent = `${hhmm()} ${msg}`;
+  box.appendChild(line);
+  while (box.childNodes.length > 60) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+  $('msg').textContent = msg;
+  $('msg').className = 'msg' + (isErr ? ' bad' : '');
+}
+function setSync(text, bad) { $('sync').textContent = text; $('sync').className = 'sync' + (bad ? ' bad' : ''); }
+
+/* ---------- AO3 HTML → 챕터/문단 ---------- */
+function parasFrom(el) {
+  el.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+  let out = [...el.querySelectorAll('p')].map(p => clean(p.textContent)).filter(Boolean);
+  if (!out.length) out = (el.textContent || '').split(/\n\s*\n/).map(clean).filter(Boolean);
+  return out;
+}
+function headingFor(el, root) {
+  let node = el;
+  while (node && node !== root) {
+    let p = node.previousElementSibling;
+    while (p) {
+      if (p.matches('div.userstuff')) return '';
+      const h = p.matches('h2,h3') ? p : p.querySelector('h2.heading, h2');
+      if (h) return clean(h.textContent);
+      p = p.previousElementSibling;
+    }
+    node = node.parentElement;
+  }
+  return '';
+}
+function parseWork(name, text) {
+  if (/\.txt$/i.test(name)) {
+    const paras = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(clean).filter(Boolean);
+    const title = name.replace(/\.txt$/i, '');
+    return { title, author: '', chapters: [{ title, paras }] };
+  }
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  const h1 = doc.querySelector('#preface .meta h1, #preface h1, h1');
+  const by = doc.querySelector('#preface .byline a, .byline a, a[rel=author]');
+  const title = clean(h1 && h1.textContent) || clean(doc.title) || name;
+  const author = clean(by && by.textContent);
+  const root = doc.querySelector('#chapters') || doc.body;
+  let bodies = [...root.querySelectorAll('div.userstuff')];
+  bodies = bodies.filter(b => !bodies.some(o => o !== b && o.contains(b)));
+  if (!bodies.length) bodies = [root];
+  const chapters = [];
+  bodies.forEach((b, i) => {
+    const paras = parasFrom(b);
+    if (!paras.length) return;
+    const t = headingFor(b, root) || (bodies.length > 1 ? `Chapter ${i + 1}` : title);
+    chapters.push({ title: t, paras });
+  });
+  return { title, author, chapters };
+}
+
+/* ---------- 용어집 ---------- */
+function parseGloss(txt) {
+  const g = {};
+  for (const line of String(txt || '').split('\n')) {
+    const m = line.split(/=|→|:/);
+    if (m.length >= 2 && clean(m[0]) && clean(m.slice(1).join('='))) g[clean(m[0])] = clean(m.slice(1).join('='));
+  }
+  return g;
+}
+
+/* ---------- Gemini ---------- */
+function buildPrompt(paras, gloss, withVocab) {
+  const n = paras.length;
+  const g = Object.keys(gloss).length ? JSON.stringify(gloss, null, 1) : '(없음)';
+  const vocabRule = withVocab
+    ? '4. 영어 학습자에게 유용한 숙어·구동사·표현 3~5개를 "vocab" 배열에 {"term": "...", "meaning": "...", "note": "..."} 형태로 넣으세요. term은 본문에 나온 형태 그대로, meaning은 한국어 뜻, note는 이 문맥에서의 쓰임을 한국어 한 문장으로 설명하세요.'
+    : '4. "vocab"은 빈 배열 []로 두세요.';
+  return `당신은 영미권 웹소설 전문 번역가이자 영어 학습 튜터입니다.
+아래 영어 문단 배열(${n}개)을 자연스러운 한국어 소설 문체로 번역하세요.
+
+[규칙]
+1. "ko" 배열의 길이는 반드시 ${n}이어야 하고, i번째 원소는 i번째 문단의 번역입니다. 문단을 합치거나 나누거나 생략하지 마세요.
+2. 인물 관계와 상황에 맞는 존댓말/반말을 일관되게 쓰세요.
+3. 고유명사와 호칭은 아래 용어집을 따르세요:
+${g}
+${vocabRule}
+5. 마크다운 없이 순수 JSON 객체만 출력하세요. 형식: {"ko": ["..."], "vocab": [...]}
+
+[원문 문단]
+${JSON.stringify(paras)}`;
+}
+class Fatal extends Error {}
+class Quota extends Fatal {}      // 이 모델/키의 무료 한도 소진 → 다음 후보로
+class NoModel extends Fatal {}    // 모델 이름 없음 → 다음 후보로
+class Blocked extends Error {}
+function readReply(data, paras) {
+  const cand = (data.candidates || [])[0];
+  if (!cand || !cand.content) throw new Blocked(`응답이 차단됨 (${(data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || '사유 없음'})`);
+  const raw = (cand.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('')
+    .trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
+  const obj = JSON.parse(raw);
+  let ko = Array.isArray(obj.ko) ? obj.ko : Array.isArray(obj.pairs) ? obj.pairs.map(p => p && p.ko) : null;
+  if (!ko || ko.length !== paras.length) throw new Error(`문단 수 불일치 (기대 ${paras.length}, 실제 ${ko ? ko.length : '없음'})`);
+  ko = ko.map(k => clean(k));
+  if (ko.some(k => !k)) throw new Error('빈 번역 문단');
+  const vocab = (Array.isArray(obj.vocab) ? obj.vocab : [])
+    .filter(v => v && clean(v.term))
+    .map(v => ({ term: clean(v.term), meaning: clean(v.meaning), note: clean(v.note) }));
+  return { ko, vocab };
+}
+async function translateChunk(key, model, paras, gloss, withVocab, canFallback) {
+  let n429 = 0;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const body = JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: buildPrompt(paras, gloss, withVocab) }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
+    safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
+      .map(category => ({ category, threshold: 'BLOCK_NONE' }))
+  });
+  let blocked = 0;
+  for (let a = 1; a <= MAX_TRY; a++) {
+    if (stopReq) return null;
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body });
+    } catch (e) {
+      if (a === MAX_TRY) throw new Fatal('인터넷 연결을 확인하세요.');
+      log(`네트워크 오류, ${5 * a}초 후 재시도 (${a}/${MAX_TRY})`, true);
+      await sleep(5000 * a);
+      continue;
+    }
+    if (!res.ok) {
+      let err = {};
+      try { err = (await res.json()).error || {}; } catch (e) {}
+      const st = res.status, msg = err.message || res.statusText;
+      if (st === 429 || st >= 500) {
+        let wait = GAP_MS * 2 ** a;
+        const ri = (err.details || []).find(d => String(d['@type']).includes('RetryInfo'));
+        if (ri && ri.retryDelay) wait = Math.max(wait, parseFloat(ri.retryDelay) * 1000 + 1000);
+        const qf = (err.details || []).find(d => String(d['@type']).includes('QuotaFailure'));
+        if (st === 429 && canFallback && qf && /PerDay/i.test(JSON.stringify(qf))) {
+          throw new Quota(`${model} 오늘 사용 한도에 도달했습니다.`);
+        }
+        if (st === 429 && (wait > 180000 || a === MAX_TRY || (canFallback && ++n429 >= 2))) {
+          throw new Quota(`${model} 사용 한도에 도달했습니다. 잠시 후(또는 내일) [번역 시작]을 다시 누르면 이어서 진행합니다.`);
+        }
+        if (wait > 180000 || a === MAX_TRY) throw new Fatal(`Gemini 서버 오류(${st})가 계속됩니다. 잠시 후 다시 시도하세요.`);
+        log(`[${st}] ${st === 429 ? '사용량 제한' : '서버 혼잡'} → ${Math.round(wait / 1000)}초 후 재시도 (${a}/${MAX_TRY})`);
+        await sleep(wait);
+        continue;
+      }
+      if (st === 400 && /api key/i.test(msg)) throw new Fatal('API 키가 올바르지 않습니다. 설정에서 키를 확인하세요.');
+      if (st === 403) throw new Fatal('API 키 권한 오류(403). 키를 다시 발급해 보세요.');
+      if (st === 404) throw new NoModel(`모델 "${model}"을 찾을 수 없습니다. 설정에서 모델 이름을 확인하세요.`);
+      throw new Fatal(`Gemini 오류(${st}): ${msg}`);
+    }
+    try {
+      return readReply(await res.json(), paras);
+    } catch (e) {
+      if (e instanceof Blocked && ++blocked >= 2) {
+        log(`이 부분은 Gemini가 번역을 거부해 원문만 남깁니다: ${e.message}`, true);
+        return { ko: paras.map(() => '(번역되지 않음)'), vocab: [], failed: true };
+      }
+      log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
+      await sleep(3000);
+    }
+  }
+  throw new Fatal('같은 부분에서 계속 실패했습니다. 잠시 후 다시 시도하세요.');
+}
+
+/* ---------- 자동 모델 목록 ---------- */
+// 이미지·음성·실시간·임베딩 등 글 번역에 못 쓰는 모델은 뺀다
+const SKIP_MODEL = /(tts|image|imagen|live|audio|embed|vision|robotics|computer-use|native|veo|aqa|-exp|thinking|learnlm|nano)/i;
+const modelFamily = n => n.replace(/-latest$/, '').replace(/-preview.*$/, '').replace(/-\d{3}$/, '');
+const modelVer = n => { const m = n.match(/^gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+const modelTier = n => /flash-lite/.test(n) ? 2 : /pro/.test(n) ? 1 : 0;   // 0 flash, 1 pro, 2 flash-lite
+async function listModels(key) {
+  const names = [];
+  let page = '';
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000${page ? '&pageToken=' + encodeURIComponent(page) : ''}`, { headers: { 'x-goog-api-key': key } });
+    if (!r.ok) throw new Error(`모델 목록 오류(${r.status})`);
+    const d = await r.json();
+    for (const m of d.models || []) {
+      const n = String(m.name || '').replace(/^models\//, '');
+      if (n.startsWith('gemini-') && !SKIP_MODEL.test(n) && (m.supportedGenerationMethods || []).includes('generateContent') && !/-latest$/.test(n)) names.push(n);
+    }
+    if (!(page = d.nextPageToken)) break;
+  }
+  // 같은 모델의 별칭(버전 번호·미리보기 날짜)은 하나만: 정식 이름 우선
+  const fam = new Map();
+  for (const n of names) {
+    const f = modelFamily(n), cur = fam.get(f);
+    const score = x => (x === f ? 0 : /preview/.test(x) ? 2 : 1);
+    if (!cur || score(n) < score(cur)) fam.set(f, n);
+  }
+  // 순서: flash(최신부터) → pro(최신부터) → flash-lite(최신부터)
+  return [...fam.values()].sort((a, b) => modelTier(a) - modelTier(b) || modelVer(b) - modelVer(a) || (/preview/.test(a) ? 1 : 0) - (/preview/.test(b) ? 1 : 0));
+}
+const isAuto = v => !v.trim() || /^(자동|auto)$/i.test(v.trim());
+
+/* ---------- GitHub 동기화 (비공개 저장소) ---------- */
+const GH_API = 'https://api.github.com';
+const ghCfg = () => ({ token: store.get('gh-token', '').trim(), repo: store.get('gh-repo', 'novel-study-data').trim() || 'novel-study-data', owner: store.get('gh-owner', '') });
+const ghOn = () => !!ghCfg().token;
+class GhError extends Error { constructor(st, msg) { super(msg); this.status = st; } }
+function b64(str) {
+  const by = new TextEncoder().encode(str);
+  let s = '';
+  for (let i = 0; i < by.length; i += 0x8000) s += String.fromCharCode.apply(null, by.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function ghReq(path, opt) {
+  const o = opt || {};
+  const h = { Authorization: 'Bearer ' + ghCfg().token, Accept: o.accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  if (o.body) h['Content-Type'] = 'application/json';
+  return fetch(GH_API + path, { method: o.method || 'GET', headers: h, body: o.body ? JSON.stringify(o.body) : undefined, cache: 'no-store' });
+}
+async function ghFail(r) {
+  let m = '';
+  try { m = (await r.json()).message || ''; } catch (e) {}
+  if (r.status === 401) return new GhError(401, 'GitHub 토큰이 틀렸거나 만료되었습니다.');
+  if (r.status === 403) return new GhError(403, 'GitHub 토큰 권한이 부족합니다 (Contents 읽기/쓰기 필요).');
+  if (r.status === 404) return new GhError(404, 'GitHub 저장소를 찾을 수 없습니다. 저장소 이름과 토큰의 저장소 권한을 확인하세요.');
+  return new GhError(r.status, `GitHub 오류(${r.status}) ${m}`);
+}
+async function ghOwner() {
+  let o = ghCfg().owner;
+  if (o) return o;
+  const r = await ghReq('/user');
+  if (!r.ok) throw await ghFail(r);
+  o = (await r.json()).login;
+  store.set('gh-owner', o);
+  return o;
+}
+async function ghRepoInfo() {
+  const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}`);
+  if (!r.ok) throw await ghFail(r);
+  return r.json();
+}
+const ghFile = async f => `/repos/${await ghOwner()}/${ghCfg().repo}/contents/${f}`;
+const shaCache = {};
+async function ghGetText(f) {
+  const r = await ghReq(await ghFile(f), { accept: 'application/vnd.github.raw+json' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw await ghFail(r);
+  return r.text();
+}
+async function ghGetSha(f) {
+  const r = await ghReq(await ghFile(f), { accept: 'application/vnd.github.object+json' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw await ghFail(r);
+  return (await r.json()).sha;
+}
+async function ghPut(f, text, message) {
+  let sha = shaCache[f];
+  for (let a = 0; a < 3; a++) {
+    const body = { message, content: b64(text) };
+    if (sha) body.sha = sha;
+    const r = await ghReq(await ghFile(f), { method: 'PUT', body });
+    if (r.ok) { shaCache[f] = (await r.json()).content.sha; return; }
+    if (r.status === 409 || r.status === 422) { sha = await ghGetSha(f); continue; }
+    throw await ghFail(r);
+  }
+  throw new GhError(409, 'GitHub 저장 충돌이 계속됩니다. 잠시 후 다시 시도하세요.');
+}
+async function ghDelete(f, message) {
+  const sha = await ghGetSha(f);
+  if (!sha) return;
+  const r = await ghReq(await ghFile(f), { method: 'DELETE', body: { message, sha } });
+  if (!r.ok && r.status !== 404) throw await ghFail(r);
+  delete shaCache[f];
+}
+// 동기화 작업은 한 줄로 세워 순서대로 처리 (같은 파일 동시 수정 방지)
+let ghQueue = Promise.resolve();
+const ghLater = fn => (ghQueue = ghQueue.then(fn).catch(e => setSync('동기화 실패: ' + e.message, true)));
+let remoteIndex = [];
+const chunkCount = ch => Math.ceil(ch.paras.length / CHUNK);
+const chDone = ch => Object.keys(ch.chunks).length;
+function entryOf(w) {
+  const total = w.chapters.reduce((s, c) => s + chunkCount(c), 0), done = w.chapters.reduce((s, c) => s + chDone(c), 0);
+  const alt = w.chapters.reduce((s, c) => s + Object.values(c.chunks).filter(x => x && x.alt).length, 0);
+  return { id: w.id, title: w.title, author: w.author || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0 };
+}
+async function pullIndex() {
+  const t = await ghGetText('index.json');
+  remoteIndex = t ? JSON.parse(t) : [];
+  return remoteIndex;
+}
+async function writeIndex(id, entry) {
+  const t = await ghGetText('index.json');
+  let idx = t ? JSON.parse(t) : [];
+  idx = idx.filter(e => e.id !== id);
+  if (entry) idx.push(entry);
+  idx.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  await ghPut('index.json', JSON.stringify(idx, null, 1), entry ? `서재 목록: ${entry.title}` : '서재 목록: 삭제');
+  remoteIndex = idx;
+}
+async function pushWork(w) {
+  if (!ghOn()) return;
+  setSync('GitHub에 저장 중…');
+  const copy = Object.assign({}, w);
+  delete copy.reading;
+  delete copy.synced;
+  await ghPut(`works/${w.id}.json`, JSON.stringify(copy), `번역 저장: ${w.title}`);
+  await writeIndex(w.id, entryOf(w));
+  const local = await db.get(w.id);
+  if (local) { local.synced = w.updated; await db.put(local); }
+  setSync(`동기화됨 ${hhmm()}`);
+  renderLibrary();
+}
+async function pushProgress(w) {
+  if (!ghOn() || !w.reading || w.reading.synced === w.reading.updated) return;
+  const r = Object.assign({}, w.reading);
+  delete r.synced;
+  await ghPut(`progress/${w.id}.json`, JSON.stringify(r), `읽기 위치: ${w.title}`);
+  w.reading.synced = r.updated;
+  const local = await db.get(w.id);
+  if (local && local.reading) { local.reading.synced = r.updated; await db.put(local); }
+}
+async function pullProgress(w) {
+  const t = await ghGetText(`progress/${w.id}.json`);
+  if (!t) return;
+  const r = JSON.parse(t);
+  if (!w.reading || (r.updated || 0) > (w.reading.updated || 0)) { r.synced = r.updated; w.reading = r; await db.put(w); }
+}
+async function fetchWork(id) {
+  const t = await ghGetText(`works/${id}.json`);
+  if (!t) return null;
+  const w = JSON.parse(t);
+  const local = await db.get(id);
+  if (local && local.reading) w.reading = local.reading;
+  w.synced = w.updated;
+  await db.put(w);
+  return w;
+}
+// 기기에 있는 것과 GitHub에 있는 것 중 최신본을 가져온다
+async function getWork(id) {
+  const local = await db.get(id);
+  const remote = remoteIndex.find(e => e.id === id);
+  if (ghOn() && navigator.onLine !== false && remote && (!local || (remote.updated || 0) > (local.updated || 0))) {
+    setSync('GitHub에서 불러오는 중…');
+    try { const w = await fetchWork(id); setSync(`동기화됨 ${hhmm()}`); if (w) return w; }
+    catch (e) { setSync('불러오기 실패: ' + e.message, true); if (!local) throw e; }
+  }
+  return local;
+}
+async function syncNow() {
+  if (!ghOn()) { setSync('GitHub 동기화 꺼짐 (설정에서 토큰을 넣으면 기기끼리 서재가 공유됩니다)'); return; }
+  if (navigator.onLine === false) { setSync('오프라인: 이 기기에 저장된 작품만 보입니다'); return; }
+  setSync('GitHub 확인 중…');
+  await pullIndex();
+  // 이 기기에만 있고 아직 올리지 않은 작품은 올린다
+  for (const w of await db.all()) {
+    const r = remoteIndex.find(e => e.id === w.id);
+    if (!r || (w.updated || 0) > (r.updated || 0)) await pushWork(w);
+  }
+  setSync(`동기화됨 ${hhmm()}`);
+  renderLibrary();
+}
+
+/* ---------- 서재 ---------- */
+let work = null, running = false, wakeLock = null;
+async function renderLibrary() {
+  let local = [];
+  try { local = await db.all(); } catch (e) {}
+  const map = new Map();
+  for (const w of local) map.set(w.id, Object.assign(entryOf(w), { local: true, reading: w.reading }));
+  for (const e of remoteIndex) {
+    const m = map.get(e.id);
+    if (m) m.remote = true;
+    else map.set(e.id, Object.assign({}, e, { remote: true }));
+  }
+  const items = [...map.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  $('libEmpty').classList.toggle('hidden', items.length > 0);
+  const ul = $('lib');
+  ul.textContent = '';
+  for (const it of items) {
+    const li = document.createElement('li');
+    const pct = it.total ? Math.round(it.done / it.total * 100) : 0;
+    const pos = (it.reading && it.reading.ch != null ? ` · ${it.reading.ch + 1}장 읽는 중` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
+    const tag = it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
+    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
+<div class="lb"><button class="sm pri" type="button" data-a="read">읽기</button><button class="sm" type="button" data-a="open">번역·관리</button><button class="sm" type="button" data-a="del">삭제</button></div>`;
+    li.querySelector('.lt').textContent = it.title;
+    li.addEventListener('click', async e => {
+      const a = e.target.dataset && e.target.dataset.a;
+      if (!a || running) return;
+      if (a === 'del') {
+        const b = e.target;
+        if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = ghOn() ? '정말 삭제 (GitHub 포함)' : '정말 삭제'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '삭제'; }, 4000); return; }
+        await db.del(it.id);
+        if (work && work.id === it.id) closeWork();
+        if (ghOn() && it.remote) ghLater(async () => { await ghDelete(`works/${it.id}.json`, `삭제: ${it.title}`); await ghDelete(`progress/${it.id}.json`, `삭제: ${it.title}`); await writeIndex(it.id, null); setSync(`동기화됨 ${hhmm()}`); renderLibrary(); });
+        renderLibrary();
+        return;
+      }
+      try {
+        const w = await getWork(it.id);
+        if (!w) { setSync('작품을 불러오지 못했습니다.', true); return; }
+        work = w;
+        if (a === 'read') { if (ghOn()) { try { await pullProgress(work); } catch (err) {} } openReader(); }
+        else { showWork(); }
+      } catch (err) { setSync(err.message, true); }
+    });
+    ul.appendChild(li);
+  }
+}
+
+/* ---------- 작품 화면 / 번역 ---------- */
+function showWork() {
+  $('workCard').classList.remove('hidden');
+  $('wTitle').textContent = work.title;
+  const words = work.chapters.reduce((s, c) => s + c.paras.join(' ').split(' ').length, 0);
+  $('wMeta').textContent = `${work.author ? work.author + ' · ' : ''}${work.chapters.length}챕터 · 약 ${words.toLocaleString()}단어`;
+  $('gloss').value = work.glossText || '';
+  $('from').max = $('to').max = work.chapters.length;
+  $('from').value = 1;
+  $('to').value = work.chapters.length;
+  $('log').textContent = '';
+  renderProgress();
+  window.scrollTo(0, $('workCard').offsetTop - 8);
+}
+function closeWork() { work = null; $('workCard').classList.add('hidden'); }
+function renderProgress() {
+  if (!work) return;
+  let total = 0, done = 0;
+  const list = $('chs');
+  list.textContent = '';
+  work.chapters.forEach((ch, i) => {
+    const n = chunkCount(ch), d = chDone(ch);
+    total += n; done += d;
+    const li = document.createElement('li');
+    const t = document.createElement('span'); t.textContent = `${i + 1}. ${ch.title}`;
+    const p = document.createElement('span');
+    p.className = 'pill' + (d === n ? ' done' : d ? ' part' : '');
+    p.textContent = d === n ? '완료' : d ? `${Math.round(d / n * 100)}%` : '대기';
+    const alt = Object.values(ch.chunks).filter(x => x && x.alt);
+    if (alt.length) {
+      const a = document.createElement('span');
+      a.className = 'tag';
+      a.textContent = `예비 모델 ${alt.length}/${n}`;
+      a.title = [...new Set(alt.map(x => x.model))].join(', ');
+      li.append(t, a, p);
+    } else li.append(t, p);
+    list.appendChild(li);
+  });
+  $('fill').style.width = (total ? done / total * 100 : 0) + '%';
+  const full = work.chapters.filter(ch => chDone(ch) === chunkCount(ch)).length;
+  $('statL').textContent = `완료 챕터 ${full} / ${work.chapters.length}`;
+  $('statR').textContent = `${total ? Math.round(done / total * 100) : 0}%`;
+}
+function setRunning(on) {
+  running = on;
+  $('start').disabled = on; $('stop').disabled = !on;
+  $('allBtn').disabled = on; $('allStop').disabled = !on;
+  $('file').disabled = on; $('epub').disabled = on; $('readBtn').disabled = on; $('wClose').disabled = on;
+}
+async function keepAwake() {
+  try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+// 시도할 키·모델 순서 만들기 (기본 키로 모든 모델 → 예비 키로 모든 모델)
+async function makePlan() {
+  const keys = [$('key').value.trim(), $('key2').value.trim()].filter((k, i, a) => k && a.indexOf(k) === i);
+  const model = $('model').value.trim() || DEFAULT_MODEL;
+  if (!keys.length) { $('setCard').classList.remove('hidden'); $('key').focus(); log('먼저 설정에서 Gemini API 키를 입력하세요.', true); return null; }
+  let extra;
+  if (isAuto($('fallback').value)) {
+    try {
+      extra = await listModels(keys[0]);
+      log(`예비 모델 자동: ${extra.filter(m => m !== model).length}개 (${extra.filter(m => m !== model).join(', ')})`);
+    } catch (e) {
+      extra = OLD_FALLBACK.split(', ');
+      log(`모델 목록을 못 받아 기본 예비 모델을 씁니다: ${e.message}`, true);
+    }
+  } else extra = $('fallback').value.split(',').map(s => s.trim());
+  const models = [model, ...extra.filter((s, i, a) => s && s !== model && a.indexOf(s) === i)];
+  const plan = [];
+  keys.forEach((k, ki) => models.forEach(m => plan.push({ k, m, label: `${ki ? '예비 키' : '기본 키'} · ${m}` })));
+  return { plan, pi: 0, model };
+}
+// 작품 하나의 from~to 챕터 번역. P.pi(지금 쓰는 키·모델)는 다음 작품으로 이어진다.
+// 한도 소진 등 더 진행할 수 없으면 Fatal을 던진다.
+async function translateWork(w, from, to, P, withVocab) {
+  const gloss = parseGloss(w.glossText);
+  let changed = 0;
+  try {
+    for (let ci = from - 1; ci < to; ci++) {
+      const ch = w.chapters[ci], n = chunkCount(ch);
+      if (chDone(ch) === n) continue;
+      log(`${ci + 1}챕터 "${ch.title}" (${ch.paras.length}문단)`);
+      for (let k = 0; k < n; k++) {
+        if (stopReq) break;
+        if (ch.chunks[k]) continue;
+        const paras = ch.paras.slice(k * CHUNK, (k + 1) * CHUNK);
+        let r;
+        for (;;) {
+          const p = P.plan[P.pi];
+          try {
+            r = await translateChunk(p.k, p.m, paras, gloss, withVocab, P.pi < P.plan.length - 1);
+            break;
+          } catch (e) {
+            if ((e instanceof Quota || e instanceof NoModel) && P.pi < P.plan.length - 1) {
+              log(`${e instanceof Quota ? '한도 초과' : '모델 없음'}: ${p.label} → ${P.plan[P.pi + 1].label}로 전환`);
+              P.pi++;
+              continue;
+            }
+            throw e;
+          }
+        }
+        if (!r) break;
+        r.model = P.plan[P.pi].m;
+        if (r.model !== P.model) r.alt = 1;   // 기본 모델이 아닌 예비 모델로 번역한 부분
+        ch.chunks[k] = r;
+        w.updated = Date.now();
+        changed++;
+        await db.put(w);
+        renderProgress();
+        await sleep(GAP_MS);
+      }
+      if (stopReq) break;
+      if (chDone(ch) === n) ghLater(() => pushWork(w));
+    }
+  } finally {
+    if (changed) ghLater(() => pushWork(w));
+  }
+}
+async function beginRun() {
+  stopReq = false;
+  setRunning(true);
+  await keepAwake();
+}
+async function endRun() {
+  setRunning(false);
+  try { if (wakeLock) await wakeLock.release(); } catch (e) {}
+  wakeLock = null;
+  renderProgress();
+  renderLibrary();
+}
+async function run() {
+  const w = work;
+  const P = await makePlan();
+  if (!P || !w) return;
+  const from = Math.max(1, +$('from').value || 1), to = Math.min(w.chapters.length, +$('to').value || w.chapters.length);
+  await beginRun();
+  log(`번역 시작: ${from}~${to}챕터`);
+  try {
+    await translateWork(w, from, to, P, $('optVocab').checked);
+    log(stopReq ? '중지했습니다. [번역 시작]을 누르면 이어서 합니다.' : '선택한 챕터 번역이 끝났습니다. [읽기]를 누르세요.');
+  } catch (e) {
+    log(e instanceof Fatal ? e.message : `오류: ${e.message}`, true);
+  } finally {
+    await endRun();
+  }
+}
+// 번역이 덜 된 작품 목록 (먼저 추가한 것부터)
+async function pendingWorks() {
+  const map = new Map();
+  for (const w of await db.all()) map.set(w.id, entryOf(w));
+  for (const e of remoteIndex) if (!map.has(e.id) || (e.updated || 0) > (map.get(e.id).updated || 0)) map.set(e.id, Object.assign({}, map.get(e.id), e));
+  return [...map.values()].filter(e => e.done < e.total).sort((a, b) => (a.added || a.updated || 0) - (b.added || b.updated || 0));
+}
+async function runAll() {
+  const list = await pendingWorks();
+  if (!list.length) { log('번역할 작품이 없습니다. 모두 100%입니다.'); return; }
+  const P = await makePlan();
+  if (!P) return;
+  await beginRun();
+  log(`남은 작품 ${list.length}개를 순서대로 번역합니다: ${list.map(e => e.title).join(', ')}`);
+  let i = 0;
+  try {
+    for (const e of list) {
+      if (stopReq) break;
+      const w = await getWork(e.id);
+      if (!w) { log(`"${e.title}"을 불러오지 못해 건너뜁니다.`, true); continue; }
+      work = w;
+      showWork();
+      log(`(${++i}/${list.length}) "${w.title}" 번역 시작`);
+      await translateWork(w, 1, w.chapters.length, P, $('optVocab').checked);
+      if (!stopReq) log(`"${w.title}" 완료`);
+      renderLibrary();
+    }
+    log(stopReq ? '중지했습니다. [남은 작품 모두 번역]을 누르면 이어서 합니다.' : '모든 작품 번역이 끝났습니다.');
+  } catch (e) {
+    log((e instanceof Fatal ? e.message : `오류: ${e.message}`) + ' 남은 작품은 다시 누르면 이어서 합니다.', true);
+  } finally {
+    await endRun();
+  }
+}
+
+/* ---------- 읽기 모드 ---------- */
+const MODES = [['tap', '번역: 탭하면'], ['all', '번역: 항상'], ['en', '번역: 숨김']];
+let rMode = store.get('read-mode', 'tap');
+let rSize = +store.get('read-size', '19') || 19;
+let rCh = 0, rSaveT = null, rPushT = null;
+function chKo(ch) {
+  const ko = [];
+  for (let k = 0; k < chunkCount(ch); k++) {
+    const c = ch.chunks[k];
+    const n = Math.min(CHUNK, ch.paras.length - k * CHUNK);
+    for (let i = 0; i < n; i++) ko.push(c ? c.ko[i] : '');
+  }
+  return ko;
+}
+function chVocab(ch) {
+  const out = [], seen = new Set();
+  for (let k = 0; k < chunkCount(ch); k++) for (const v of (ch.chunks[k] && ch.chunks[k].vocab) || []) {
+    const t = v.term.toLowerCase();
+    if (!seen.has(t)) { seen.add(t); out.push(v); }
+  }
+  return out;
+}
+function markTerms(paras, vocab) {
+  // 각 표현의 첫 등장 위치에 밑줄
+  const hits = paras.map(() => []);
+  vocab.forEach((v, vi) => {
+    const needle = v.term.replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!needle) return;
+    for (let i = 0; i < paras.length; i++) {
+      const at = paras[i].toLowerCase().indexOf(needle);
+      if (at >= 0 && !hits[i].some(h => at < h.e && at + needle.length > h.s)) { hits[i].push({ s: at, e: at + needle.length, vi }); return; }
+    }
+  });
+  return paras.map((p, i) => {
+    const hs = hits[i].sort((a, b) => a.s - b.s);
+    let out = '', pos = 0;
+    for (const h of hs) { out += esc(p.slice(pos, h.s)) + `<span class="term" data-v="${h.vi}">${esc(p.slice(h.s, h.e))}</span>`; pos = h.e; }
+    return out + esc(p.slice(pos));
+  });
+}
+function applyReaderPrefs() {
+  const box = $('rText');
+  box.className = 'rtext m-' + rMode;
+  box.style.setProperty('--rs', rSize + 'px');
+  $('rMode').textContent = (MODES.find(m => m[0] === rMode) || MODES[0])[1];
+}
+function renderChapter(ci, para) {
+  rCh = ci;
+  const ch = work.chapters[ci];
+  const ko = chKo(ch), vocab = chVocab(ch), en = markTerms(ch.paras, vocab);
+  const done = chDone(ch) === chunkCount(ch);
+  let html = `<h1>${esc(ch.title)}</h1>`;
+  if (!done) html += `<p class="note">${chDone(ch) ? '이 챕터는 일부만 번역되었습니다.' : '이 챕터는 아직 번역되지 않았습니다.'}</p>`;
+  ch.paras.forEach((p, i) => {
+    html += `<div class="rp" id="rp${i}" data-i="${i}"><p class="en">${en[i]}</p>${ko[i] ? `<p class="ko" lang="ko">${esc(ko[i])}</p>` : ''}</div>`;
+  });
+  if (vocab.length) {
+    html += '<section class="rvocab"><b>Key Expressions</b>';
+    vocab.forEach(v => { html += `<div><b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>- ${esc(v.note)}` : ''}</div>`; });
+    html += '</section>';
+  }
+  if (ci < work.chapters.length - 1) html += `<button class="rnext" type="button" data-next="1">다음 챕터: ${esc(work.chapters[ci + 1].title)}</button>`;
+  $('rText').innerHTML = html;
+  $('rCh').value = String(ci);
+  const box = $('rText');
+  const el = para ? document.getElementById('rp' + para) : null;
+  box.scrollTop = el ? el.offsetTop - box.offsetTop - 8 : 0;
+  if (el) { el.classList.add('here'); setTimeout(() => el.classList.remove('here'), 2500); }
+  savePos();
+}
+function currentPara() {
+  const box = $('rText'), top = box.scrollTop + box.offsetTop;
+  for (const el of box.querySelectorAll('.rp')) if (el.offsetTop + el.offsetHeight > top + 4) return +el.dataset.i;
+  return 0;
+}
+function savePos(force) {
+  if (!work) return;
+  const r = work.reading = work.reading || { marks: [] };
+  const p = currentPara();
+  if (!force && r.ch === rCh && r.p === p) return;
+  r.ch = rCh; r.p = p; r.updated = Date.now();
+  clearTimeout(rSaveT);
+  rSaveT = setTimeout(() => db.put(work).catch(() => {}), 800);
+  clearTimeout(rPushT);
+  const w = work;
+  rPushT = setTimeout(() => ghLater(() => pushProgress(w)), 30000);
+}
+function flushProgress() {
+  if (!work) return;
+  clearTimeout(rPushT);
+  const w = work;
+  db.put(w).catch(() => {});
+  ghLater(() => pushProgress(w));
+}
+function renderMarks() {
+  const box = $('rMarks');
+  const marks = (work.reading && work.reading.marks) || [];
+  box.innerHTML = '<button class="sm" type="button" data-add="1">+ 지금 위치 책갈피</button>';
+  if (!marks.length) box.insertAdjacentHTML('beforeend', '<p class="note">저장된 책갈피가 없습니다.</p>');
+  marks.forEach((m, i) => {
+    const ch = work.chapters[m.ch];
+    const label = `${m.ch + 1}장 · ${ch ? ch.paras[m.p] || '' : ''}`;
+    box.insertAdjacentHTML('beforeend', `<div class="mk"><span data-go="${i}">${esc(label.slice(0, 80))}</span><button class="sm" type="button" data-del="${i}">삭제</button></div>`);
+  });
+}
+function openReader() {
+  if (!work) return;
+  const pos = work.reading || {};
+  $('rCh').innerHTML = work.chapters.map((c, i) => {
+    const d = chDone(c), n = chunkCount(c);
+    return `<option value="${i}">${i + 1}. ${esc(c.title)}${d === n ? '' : d ? ' (일부 번역)' : ' (번역 전)'}</option>`;
+  }).join('');
+  applyReaderPrefs();
+  $('reader').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  renderChapter(Math.min(pos.ch || 0, work.chapters.length - 1), pos.p || 0);
+}
+function closeReader() {
+  savePos();
+  flushProgress();
+  $('reader').classList.add('hidden');
+  $('rMarks').classList.add('hidden');
+  $('rPop').classList.add('hidden');
+  document.body.style.overflow = '';
+  renderLibrary();
+}
+$('rClose').addEventListener('click', closeReader);
+$('rCh').addEventListener('change', () => renderChapter(+$('rCh').value, 0));
+$('rMode').addEventListener('click', () => {
+  const i = MODES.findIndex(m => m[0] === rMode);
+  rMode = MODES[(i + 1) % MODES.length][0];
+  store.set('read-mode', rMode);
+  applyReaderPrefs();
+});
+$('rSmall').addEventListener('click', () => { rSize = Math.max(14, rSize - 1); store.set('read-size', rSize); applyReaderPrefs(); });
+$('rBig').addEventListener('click', () => { rSize = Math.min(30, rSize + 1); store.set('read-size', rSize); applyReaderPrefs(); });
+$('rUp').addEventListener('click', () => { const b = $('rText'); b.scrollTop -= b.clientHeight * 0.9; });
+$('rDown').addEventListener('click', () => { const b = $('rText'); b.scrollTop += b.clientHeight * 0.9; });
+$('rText').addEventListener('scroll', () => { clearTimeout($('rText')._t); $('rText')._t = setTimeout(() => savePos(), 400); });
+$('rText').addEventListener('click', e => {
+  const term = e.target.closest('.term');
+  if (term) {
+    const v = chVocab(work.chapters[rCh])[+term.dataset.v];
+    if (v) {
+      const pop = $('rPop');
+      pop.innerHTML = `<b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>${esc(v.note)}` : ''}`;
+      pop.classList.remove('hidden');
+    }
+    return;
+  }
+  $('rPop').classList.add('hidden');
+  if (e.target.closest('[data-next]')) { renderChapter(rCh + 1, 0); return; }
+  const p = e.target.closest('.rp');
+  if (p && rMode === 'tap') p.classList.toggle('show');
+});
+$('rPop').addEventListener('click', () => $('rPop').classList.add('hidden'));
+$('rMarkBtn').addEventListener('click', () => { const b = $('rMarks'); b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) renderMarks(); });
+$('rMarks').addEventListener('click', e => {
+  const r = work.reading = work.reading || { marks: [] };
+  const marks = r.marks = r.marks || [];
+  const t = e.target;
+  if (t.dataset.add) { marks.unshift({ ch: rCh, p: currentPara(), at: Date.now() }); savePos(true); renderMarks(); }
+  else if (t.dataset.del !== undefined) { marks.splice(+t.dataset.del, 1); savePos(true); renderMarks(); }
+  else if (t.dataset.go !== undefined) { const m = marks[+t.dataset.go]; $('rMarks').classList.add('hidden'); renderChapter(m.ch, m.p); }
+});
+document.addEventListener('keydown', e => {
+  if ($('reader').classList.contains('hidden')) return;
+  if (e.key === 'PageDown' || e.key === 'ArrowRight') { e.preventDefault(); $('rDown').click(); }
+  if (e.key === 'PageUp' || e.key === 'ArrowLeft') { e.preventDefault(); $('rUp').click(); }
+  if (e.key === 'Escape') closeReader();
+});
+
+/* ---------- EPUB ---------- */
+const EPUB_CSS = `body{font-family:serif;line-height:1.65;margin:0;padding:0 4%;color:#000}
+p{text-indent:0}
+h1.chapter-title{font-size:1.3em;border-bottom:1px solid #000;padding-bottom:.4em;margin-bottom:1.2em}
+.para-block{margin-bottom:1.1em;page-break-inside:avoid;break-inside:avoid}
+p.en{font-size:1em;font-weight:normal;margin:0 0 .35em 0;color:#000}
+p.ko{font-size:.86em;line-height:1.55;margin:0;padding-left:.6em;border-left:2px solid #888;color:#333}
+.vocab-section{margin-top:2.5em;padding-top:1em;border-top:1px dashed #666;page-break-before:always;break-before:page}
+.vocab-section h2{font-size:1.05em;margin-bottom:.8em}
+.vocab-item{font-size:.88em;margin-bottom:.7em;page-break-inside:avoid;break-inside:avoid}
+.vocab-term{font-weight:bold}
+.vocab-note{color:#333}
+.vocab-item a{color:#333;text-decoration:none}`;
+const xhtml = (title, body) => `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+<head><meta charset="utf-8"/><title>${esc(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>${body}</body></html>`;
+function chapterBody(ch, withKo, withKe) {
+  const ko = chKo(ch), vocab = chVocab(ch);
+  const lower = ch.paras.map(p => p.toLowerCase());
+  let html = `<section epub:type="chapter"><h1 class="chapter-title">${esc(ch.title)}</h1>`;
+  ch.paras.forEach((en, i) => {
+    html += `<div class="para-block" id="p${i + 1}"><p class="en">${esc(en)}</p>`;
+    if (withKo) html += `<p class="ko" lang="ko" xml:lang="ko">${esc(ko[i])}</p>`;
+    html += '</div>';
+  });
+  if (withKe && vocab.length) {
+    html += '<div class="vocab-section"><h2>Key Expressions</h2>';
+    for (const v of vocab) {
+      const needle = v.term.replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      const at = needle ? lower.findIndex(p => p.includes(needle)) : -1;
+      const link = at >= 0 ? ` <a href="#p${at + 1}">(본문 보기)</a>` : '';
+      html += `<div class="vocab-item" lang="ko" xml:lang="ko"><span class="vocab-term" lang="en" xml:lang="en">${esc(v.term)}</span> : ${esc(v.meaning)}${link}`;
+      if (v.note) html += `<br/><span class="vocab-note">- ${esc(v.note)}</span>`;
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+  return html + '</section>';
+}
+async function buildEpub() {
+  if (!work) return;
+  if (!window.JSZip) { log('EPUB 도구를 불러오지 못했습니다. 인터넷 연결 후 새로고침하세요.', true); return; }
+  const chs = work.chapters.filter(ch => chDone(ch) === chunkCount(ch));
+  if (!chs.length) { log('번역이 끝난 챕터가 아직 없습니다.', true); return; }
+  const withKo = $('optKo').checked, withKe = $('optKe').checked;
+  const h = work.id.padEnd(32, '0');
+  const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  const bookTitle = work.title + (withKo ? ' (영한 학습)' : ' (English)');
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+  zip.file('META-INF/container.xml', `<?xml version="1.0" encoding="utf-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
+  zip.file('OEBPS/style.css', EPUB_CSS);
+  const items = chs.map((ch, i) => ({ id: `c${i + 1}`, href: `ch${String(i + 1).padStart(3, '0')}.xhtml`, title: ch.title }));
+  chs.forEach((ch, i) => zip.file(`OEBPS/${items[i].href}`, xhtml(ch.title, chapterBody(ch, withKo, withKe))));
+  zip.file('OEBPS/nav.xhtml', xhtml('Contents', `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>${items.map(it => `<li><a href="${it.href}">${esc(it.title)}</a></li>`).join('')}</ol></nav>`));
+  zip.file('OEBPS/toc.ncx', `<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="urn:uuid:${uuid}"/></head>
+<docTitle><text>${esc(bookTitle)}</text></docTitle><navMap>${items.map((it, i) => `<navPoint id="n${i + 1}" playOrder="${i + 1}"><navLabel><text>${esc(it.title)}</text></navLabel><content src="${it.href}"/></navPoint>`).join('')}</navMap></ncx>`);
+  zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="en">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="bookid">urn:uuid:${uuid}</dc:identifier>
+<dc:title>${esc(bookTitle)}</dc:title>
+<dc:creator>${esc(work.author || 'Unknown')}</dc:creator>
+<dc:language>en</dc:language>
+<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta>
+</metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="css" href="style.css" media-type="text/css"/>
+${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application/xhtml+xml"/>`).join('\n')}
+</manifest>
+<spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
+</package>`);
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE' });
+  const name = (work.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '_study' : '_en') + '.epub';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
+  log(`EPUB 저장: ${name} (${chs.length}챕터)`);
+}
+
+/* ---------- 작품 추가 ---------- */
+$('ao3Go').addEventListener('click', () => {
+  const m = $('ao3').value.match(/works\/(\d+)/);
+  if (!m) { log('AO3 작품 링크(…/works/숫자)를 붙여 넣으세요.', true); return; }
+  const a = document.createElement('a');
+  a.href = `https://archiveofourown.org/downloads/${m[1]}/work.html`;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+});
+async function addFile(f) {
+  const text = await f.text();
+  const id = await hashText(text);
+  let w = await getWork(id);
+  if (w) return { w, isNew: false };
+  const parsed = parseWork(f.name, text);
+  if (!parsed.chapters.length) return { w: null };
+  w = Object.assign({ id }, parsed, { fileName: f.name, glossText: '', added: Date.now(), updated: Date.now(), chapters: parsed.chapters.map(c => Object.assign({}, c, { chunks: {} })) });
+  await db.put(w);
+  ghLater(() => pushWork(w));
+  return { w, isNew: true };
+}
+$('file').addEventListener('change', async () => {
+  const files = [...$('file').files];
+  if (!files.length || running) return;
+  let last = null;
+  const added = [], bad = [];
+  try {
+    for (const f of files) {
+      try {
+        const r = await addFile(f);
+        if (!r.w) { bad.push(f.name); continue; }
+        last = r.w;
+        added.push(r.w.title + (r.isNew ? '' : ' (이미 있음)'));
+      } catch (e) { bad.push(f.name); }
+    }
+    renderLibrary();
+    if (last) { work = last; showWork(); }
+    if (added.length === 1) log(`"${added[0]}" 추가: ${last.chapters.length}챕터. [번역 시작]을 누르세요.`);
+    else if (added.length) log(`${added.length}개 추가: ${added.join(', ')}. 서재의 [남은 작품 모두 번역]을 누르면 순서대로 번역합니다.`);
+    if (bad.length) log(`본문을 찾지 못한 파일: ${bad.join(', ')}. AO3의 Download → HTML 파일인지 확인하세요.`, true);
+  } finally {
+    $('file').value = '';
+  }
+});
+
+/* ---------- 설정 / 이벤트 ---------- */
+$('key').value = store.get('gemini-key', '');
+$('key2').value = store.get('gemini-key2', '');
+$('model').value = store.get('gemini-model', DEFAULT_MODEL);
+{ const fb = store.get('gemini-fallback', DEFAULT_FALLBACK); $('fallback').value = fb === OLD_FALLBACK ? DEFAULT_FALLBACK : fb; }
+$('ghToken').value = store.get('gh-token', '');
+$('ghRepo').value = store.get('gh-repo', 'novel-study-data');
+if (!$('key').value && !$('ghToken').value) $('setCard').classList.remove('hidden');
+$('setBtn').addEventListener('click', () => $('setCard').classList.toggle('hidden'));
+$('key').addEventListener('change', () => store.set('gemini-key', $('key').value.trim()));
+$('key2').addEventListener('change', () => store.set('gemini-key2', $('key2').value.trim()));
+$('model').addEventListener('change', () => store.set('gemini-model', $('model').value.trim() || DEFAULT_MODEL));
+$('fallback').addEventListener('change', () => store.set('gemini-fallback', $('fallback').value.trim()));
+$('showKey').addEventListener('click', () => { const k = $('key'); k.type = k.type === 'password' ? 'text' : 'password'; $('showKey').textContent = k.type === 'password' ? '보기' : '숨기기'; });
+$('ghTest').addEventListener('click', () => {
+  store.set('gemini-key', $('key').value.trim());
+  store.set('gemini-key2', $('key2').value.trim());
+  store.set('gh-token', $('ghToken').value.trim());
+  store.set('gh-repo', $('ghRepo').value.trim() || 'novel-study-data');
+  store.set('gh-owner', '');
+  for (const k in shaCache) delete shaCache[k];
+  if (!ghOn()) { remoteIndex = []; setSync('저장했습니다. GitHub 동기화는 꺼져 있습니다.'); renderLibrary(); return; }
+  ghLater(async () => {
+    setSync('GitHub 연결 확인 중…');
+    const info = await ghRepoInfo();
+    if (!info.private) { setSync(`연결됨: ${info.full_name} (주의: 공개 저장소입니다. GitHub에서 비공개로 바꾸세요)`, true); }
+    await syncNow();
+    if (info.private) { setSync(`연결됨: ${info.full_name} · 동기화됨 ${hhmm()}`); $('setCard').classList.add('hidden'); }
+  });
+});
+$('refresh').addEventListener('click', () => { if (!running) ghLater(syncNow); });
+$('start').addEventListener('click', () => { if (work && !running) run(); });
+$('allBtn').addEventListener('click', () => { if (!running) runAll(); });
+$('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
+$('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
+$('readBtn').addEventListener('click', async () => { if (!work) return; if (ghOn()) { try { await pullProgress(work); } catch (e) {} } openReader(); });
+$('wClose').addEventListener('click', closeWork);
+$('epub').addEventListener('click', () => buildEpub().catch(e => log(`EPUB 생성 실패: ${e.message}`, true)));
+$('gloss').addEventListener('input', () => {
+  if (!work) return;
+  work.glossText = $('gloss').value;
+  work.updated = Date.now();
+  clearTimeout($('gloss')._t);
+  $('gloss')._t = setTimeout(() => db.put(work), 500);
+});
+document.addEventListener('visibilitychange', () => {
+  keepAwake();
+  if (document.visibilityState === 'hidden' && !$('reader').classList.contains('hidden')) { savePos(); flushProgress(); }
+});
+window.addEventListener('online', () => ghLater(syncNow));
+window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+renderLibrary();
+ghLater(syncNow);
+}
+</script>
+</body>
+</html>
