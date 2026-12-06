@@ -27,6 +27,8 @@ header h1{flex:1;font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:0}
 label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 input[type=text],input[type=password],input[type=number],textarea{width:100%;font-size:16px;line-height:1.4;font-family:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 textarea{min-height:100px;font-family:ui-monospace,Menlo,monospace;font-size:15px}
+textarea.secret{min-height:0;-webkit-text-security:disc}
+textarea.secret.show{-webkit-text-security:none}
 input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>*{flex:1 1 120px}
@@ -99,8 +101,15 @@ ul.lib li:first-child{border-top:0}
 <h2>설정</h2>
 <label for="key">Gemini API 키 (이 기기 브라우저에만 저장)</label>
 <div class="row"><input id="key" type="password" autocomplete="off" placeholder="AIza..."><button class="sm" id="showKey" type="button">보기</button></div>
-<label for="key2">예비 API 키 (선택: 결제 연결된 유료 키 권장)</label>
-<input id="key2" type="password" autocomplete="off" placeholder="무료 한도가 다 되면 이 키로 이어서 번역">
+<label for="key2">예비 키 (선택, 한 줄에 하나: Gemini·GPT·Claude 키 아무거나. 적은 순서대로 씁니다)</label>
+<textarea id="key2" class="secret" autocomplete="off" spellcheck="false" rows="3" placeholder="AIza... / sk-... / sk-ant-..."></textarea>
+<p class="note" style="margin-top:4px">무료 한도가 끝난 뒤에만 씁니다. GPT·Claude·유료 Gemini 키는 쓴 만큼 요금이 나가니 각 회사 콘솔에서 월 한도를 걸어 두세요.</p>
+<details><summary style="cursor:pointer;min-height:36px">예비 키 모델 직접 정하기 (선택)</summary>
+<label for="gptModel">GPT 모델 (비우면 최신 기본 모델 자동)</label>
+<input id="gptModel" type="text" autocomplete="off" placeholder="자동">
+<label for="claudeModel">Claude 모델 (비우면 claude-opus-5-5)</label>
+<input id="claudeModel" type="text" autocomplete="off" placeholder="claude-opus-5-5">
+</details>
 <label for="model">모델</label>
 <input id="model" type="text" autocomplete="off">
 <label for="fallback">예비 모델 (한도가 다 되면 순서대로 전환. "자동"이면 쓸 수 있는 Gemini 모델을 모두 찾아 씀, 직접 정하려면 쉼표로 구분)</label>
@@ -322,11 +331,17 @@ class Fatal extends Error {}
 class Quota extends Fatal {}      // 이 모델/키의 무료 한도 소진 → 다음 후보로
 class NoModel extends Fatal {}    // 모델 이름 없음 → 다음 후보로
 class Blocked extends Error {}
-function readReply(data, paras) {
-  const cand = (data.candidates || [])[0];
-  if (!cand || !cand.content) throw new Blocked(`응답이 차단됨 (${(data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || '사유 없음'})`);
-  const raw = (cand.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join('')
-    .trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
+/* ---------- 번역 엔진: Gemini · GPT · Claude ---------- */
+// 키 앞부분으로 어느 회사 키인지 알아본다
+const providerOf = k => /^sk-ant-/.test(k) ? 'claude' : /^sk-/.test(k) ? 'gpt' : /^AIza/.test(k) ? 'gemini' : '';
+const PROV_NAME = { gemini: 'Gemini', gpt: 'GPT', claude: 'Claude' };
+const CLAUDE_DEFAULT = 'claude-opus-5-5';
+const CLAUDE_VERSION = '2026-10-21';
+// 거절(refusal) 시 서버가 다른 모델로 다시 시도해 주는 기능을 받는 모델
+const CLAUDE_FALLBACK_OK = /^claude-(opus-5-5|sonnet-5-5|fable-5-[12]|opus-5)$/;
+class BadKey extends Fatal {}     // 키가 틀렸거나 권한 없음 → 다음 후보로
+function parseKo(raw, paras) {
+  raw = String(raw || '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
   const obj = JSON.parse(raw);
   let ko = Array.isArray(obj.ko) ? obj.ko : Array.isArray(obj.pairs) ? obj.pairs.map(p => p && p.ko) : null;
   if (!ko || ko.length !== paras.length) throw new Error(`문단 수 불일치 (기대 ${paras.length}, 실제 ${ko ? ko.length : '없음'})`);
@@ -337,21 +352,84 @@ function readReply(data, paras) {
     .map(v => ({ term: clean(v.term), meaning: clean(v.meaning), note: clean(v.note) }));
   return { ko, vocab };
 }
-async function translateChunk(key, model, paras, gloss, withVocab, canFallback) {
-  let n429 = 0;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const body = JSON.stringify({
-    contents: [{ role: 'user', parts: [{ text: buildPrompt(paras, gloss, withVocab) }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
-    safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
-      .map(category => ({ category, threshold: 'BLOCK_NONE' }))
-  });
-  let blocked = 0;
+function buildRequest(step, prompt) {
+  if (step.p === 'gpt') return {
+    url: 'https://api.openai.com/v1/chat/completions',
+    init: { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + step.k },
+      body: JSON.stringify({ model: step.m, messages: [{ role: 'user', content: prompt }], response_format: { type: 'json_object' } }) }
+  };
+  if (step.p === 'claude') {
+    const h = { 'Content-Type': 'application/json', 'x-api-key': step.k, 'anthropic-version': CLAUDE_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
+    const body = { model: step.m, max_tokens: 16000, output_config: { effort: 'medium' }, messages: [{ role: 'user', content: prompt }] };
+    if (CLAUDE_FALLBACK_OK.test(step.m)) { h['anthropic-beta'] = 'server-side-fallback-2026-07-01'; body.fallbacks = 'default'; }
+    return { url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', headers: h, body: JSON.stringify(body) } };
+  }
+  return {
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(step.m)}:generateContent`,
+    init: { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': step.k },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
+        safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
+          .map(category => ({ category, threshold: 'BLOCK_NONE' }))
+      }) }
+  };
+}
+// 응답에서 번역 JSON 글자와 토큰 사용량 꺼내기
+function replyOf(step, data) {
+  if (step.p === 'gpt') {
+    const c = (data.choices || [])[0];
+    if (!c || !c.message) throw new Blocked('응답 없음');
+    if (c.message.refusal) throw new Blocked(c.message.refusal);
+    if (c.finish_reason === 'content_filter') throw new Blocked('content_filter');
+    const u = data.usage || {};
+    return { text: c.message.content, tin: u.prompt_tokens || 0, tout: u.completion_tokens || 0 };
+  }
+  if (step.p === 'claude') {
+    if (data.stop_reason === 'refusal') throw new Blocked(`refusal${data.stop_details && data.stop_details.category ? ' (' + data.stop_details.category + ')' : ''}`);
+    if (data.stop_reason === 'max_tokens') throw new Error('응답이 너무 길어 잘림');
+    const u = data.usage || {};
+    return { text: (data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), tin: u.input_tokens || 0, tout: u.output_tokens || 0 };
+  }
+  const cand = (data.candidates || [])[0];
+  if (!cand || !cand.content) throw new Blocked(`응답이 차단됨 (${(data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || '사유 없음'})`);
+  const u = data.usageMetadata || {};
+  return { text: (cand.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''), tin: u.promptTokenCount || 0, tout: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) };
+}
+// 오류 응답을 공통 형태로: 기다리면 되는지, 한도 소진인지, 키 문제인지
+async function errorOf(step, res) {
+  let j = {};
+  try { j = await res.json(); } catch (e) {}
+  const err = j.error || {};
+  const st = res.status, msg = err.message || res.statusText || '';
+  const ra = parseFloat(res.headers.get('retry-after'));
+  const out = { st, msg, retryMs: isFinite(ra) ? ra * 1000 + 1000 : 0, exhausted: false };
+  if (step.p === 'gemini') {
+    const ri = (err.details || []).find(d => String(d['@type']).includes('RetryInfo'));
+    if (ri && ri.retryDelay) out.retryMs = Math.max(out.retryMs, parseFloat(ri.retryDelay) * 1000 + 1000);
+    const qf = (err.details || []).find(d => String(d['@type']).includes('QuotaFailure'));
+    out.exhausted = st === 429 && !!qf && /PerDay/i.test(JSON.stringify(qf));
+    out.badKey = (st === 400 && /api key/i.test(msg)) || st === 403;
+  } else if (step.p === 'gpt') {
+    out.exhausted = st === 429 && /insufficient_quota|billing/i.test((err.code || '') + ' ' + (err.type || '') + ' ' + msg);
+    out.badKey = st === 401 || st === 403;
+    out.noModel = st === 404 || err.code === 'model_not_found';
+  } else {
+    out.exhausted = st === 400 && /credit balance|billing/i.test(msg);
+    out.badKey = st === 401 || st === 403;
+    if (st === 529) out.st = 503;   // 과부하 → 서버 혼잡처럼 기다렸다 재시도
+  }
+  if (st === 404) out.noModel = true;
+  return out;
+}
+async function translateChunk(step, paras, gloss, withVocab, canFallback, P) {
+  let n429 = 0, blocked = 0;
+  const req = buildRequest(step, buildPrompt(paras, gloss, withVocab));
   for (let a = 1; a <= MAX_TRY; a++) {
     if (stopReq) return null;
     let res;
     try {
-      res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body });
+      res = await fetch(req.url, req.init);
     } catch (e) {
       if (a === MAX_TRY) throw new Fatal('인터넷 연결을 확인하세요.');
       log(`네트워크 오류, ${5 * a}초 후 재시도 (${a}/${MAX_TRY})`, true);
@@ -359,35 +437,29 @@ async function translateChunk(key, model, paras, gloss, withVocab, canFallback) 
       continue;
     }
     if (!res.ok) {
-      let err = {};
-      try { err = (await res.json()).error || {}; } catch (e) {}
-      const st = res.status, msg = err.message || res.statusText;
-      if (st === 429 || st >= 500) {
-        let wait = GAP_MS * 2 ** a;
-        const ri = (err.details || []).find(d => String(d['@type']).includes('RetryInfo'));
-        if (ri && ri.retryDelay) wait = Math.max(wait, parseFloat(ri.retryDelay) * 1000 + 1000);
-        const qf = (err.details || []).find(d => String(d['@type']).includes('QuotaFailure'));
-        if (st === 429 && canFallback && qf && /PerDay/i.test(JSON.stringify(qf))) {
-          throw new Quota(`${model} 오늘 사용 한도에 도달했습니다.`);
+      const e = await errorOf(step, res);
+      if (e.exhausted) throw new Quota(`${step.label} 사용 한도(또는 잔액)가 다 되었습니다.`);
+      if (e.st === 429 || e.st >= 500) {
+        const wait = Math.max(GAP_MS * 2 ** a, e.retryMs);
+        if (e.st === 429 && (wait > 180000 || a === MAX_TRY || (canFallback && ++n429 >= 2))) {
+          throw new Quota(`${step.label} 사용 한도에 도달했습니다. 잠시 후(또는 내일) 다시 누르면 이어서 진행합니다.`);
         }
-        if (st === 429 && (wait > 180000 || a === MAX_TRY || (canFallback && ++n429 >= 2))) {
-          throw new Quota(`${model} 사용 한도에 도달했습니다. 잠시 후(또는 내일) [번역 시작]을 다시 누르면 이어서 진행합니다.`);
-        }
-        if (wait > 180000 || a === MAX_TRY) throw new Fatal(`Gemini 서버 오류(${st})가 계속됩니다. 잠시 후 다시 시도하세요.`);
-        log(`[${st}] ${st === 429 ? '사용량 제한' : '서버 혼잡'} → ${Math.round(wait / 1000)}초 후 재시도 (${a}/${MAX_TRY})`);
+        if (wait > 180000 || a === MAX_TRY) throw new Fatal(`${PROV_NAME[step.p]} 서버 오류(${e.st})가 계속됩니다. 잠시 후 다시 시도하세요.`);
+        log(`[${e.st}] ${e.st === 429 ? '사용량 제한' : '서버 혼잡'} → ${Math.round(wait / 1000)}초 후 재시도 (${a}/${MAX_TRY})`);
         await sleep(wait);
         continue;
       }
-      if (st === 400 && /api key/i.test(msg)) throw new Fatal('API 키가 올바르지 않습니다. 설정에서 키를 확인하세요.');
-      if (st === 403) throw new Fatal('API 키 권한 오류(403). 키를 다시 발급해 보세요.');
-      if (st === 404) throw new NoModel(`모델 "${model}"을 찾을 수 없습니다. 설정에서 모델 이름을 확인하세요.`);
-      throw new Fatal(`Gemini 오류(${st}): ${msg}`);
+      if (e.badKey) throw new BadKey(`${step.label}: 키가 올바르지 않거나 권한이 없습니다 (${e.st}).`);
+      if (e.noModel) throw new NoModel(`${step.label}: 모델을 찾을 수 없습니다.`);
+      throw new Fatal(`${PROV_NAME[step.p]} 오류(${e.st}): ${e.msg}`);
     }
     try {
-      return readReply(await res.json(), paras);
+      const rep = replyOf(step, await res.json());
+      if (P) { const u = P.usage[step.label] = P.usage[step.label] || { tin: 0, tout: 0, n: 0 }; u.tin += rep.tin; u.tout += rep.tout; u.n++; }
+      return parseKo(rep.text, paras);
     } catch (e) {
       if (e instanceof Blocked && ++blocked >= 2) {
-        log(`이 부분은 Gemini가 번역을 거부해 원문만 남깁니다: ${e.message}`, true);
+        log(`이 부분은 ${PROV_NAME[step.p]}가 번역을 거부해 원문만 남깁니다: ${e.message}`, true);
         return { ko: paras.map(() => '(번역되지 않음)'), vocab: [], failed: true };
       }
       log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
@@ -395,6 +467,20 @@ async function translateChunk(key, model, paras, gloss, withVocab, canFallback) 
     }
   }
   throw new Fatal('같은 부분에서 계속 실패했습니다. 잠시 후 다시 시도하세요.');
+}
+// GPT 키로 쓸 모델: 직접 적은 것 → 없으면 목록에서 최신 기본 모델
+async function pickGptModel(key) {
+  const r = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: 'Bearer ' + key } });
+  if (!r.ok) throw new Error(`GPT 모델 목록 오류(${r.status})`);
+  const list = ((await r.json()).data || []).filter(m => /^gpt-/.test(m.id) && !/(audio|realtime|search|transcribe|tts|image|instruct|codex|oss|preview|\d{4}-\d{2}-\d{2})/.test(m.id));
+  const base = list.filter(m => /^gpt-\d+(\.\d+)?$/.test(m.id));
+  const pick = (base.length ? base : list).sort((a, b) => (b.created || 0) - (a.created || 0))[0];
+  if (!pick) throw new Error('쓸 수 있는 GPT 모델이 없습니다');
+  return pick.id;
+}
+function logUsage(P) {
+  const rows = Object.entries(P.usage).filter(([, u]) => u.n);
+  if (rows.length) log('토큰 사용량: ' + rows.map(([l, u]) => `${l} ${u.n}회 · 입력 ${u.tin.toLocaleString()} · 출력 ${u.tout.toLocaleString()}`).join(' / '));
 }
 
 /* ---------- 자동 모델 목록 ---------- */
@@ -688,25 +774,49 @@ function setRunning(on) {
 async function keepAwake() {
   try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
-// 시도할 키·모델 순서 만들기 (기본 키로 모든 모델 → 예비 키로 모든 모델)
+// 시도할 키·모델 순서 만들기: 기본 키(Gemini 모델 전부) → 예비 키들을 적은 순서대로
+const extraKeys = () => $('key2').value.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
 async function makePlan() {
-  const keys = [$('key').value.trim(), $('key2').value.trim()].filter((k, i, a) => k && a.indexOf(k) === i);
+  const main = $('key').value.trim();
   const model = $('model').value.trim() || DEFAULT_MODEL;
-  if (!keys.length) { $('setCard').classList.remove('hidden'); $('key').focus(); log('먼저 설정에서 Gemini API 키를 입력하세요.', true); return null; }
-  let extra;
-  if (isAuto($('fallback').value)) {
-    try {
-      extra = await listModels(keys[0]);
-      log(`예비 모델 자동: ${extra.filter(m => m !== model).length}개 (${extra.filter(m => m !== model).join(', ')})`);
-    } catch (e) {
-      extra = OLD_FALLBACK.split(', ');
-      log(`모델 목록을 못 받아 기본 예비 모델을 씁니다: ${e.message}`, true);
-    }
-  } else extra = $('fallback').value.split(',').map(s => s.trim());
-  const models = [model, ...extra.filter((s, i, a) => s && s !== model && a.indexOf(s) === i)];
+  const keys = [main, ...extraKeys()].filter((k, i, a) => k && a.indexOf(k) === i);
+  if (!keys.length) { $('setCard').classList.remove('hidden'); $('key').focus(); log('먼저 설정에서 API 키를 입력하세요.', true); return null; }
+  let geminiModels = null;
   const plan = [];
-  keys.forEach((k, ki) => models.forEach(m => plan.push({ k, m, label: `${ki ? '예비 키' : '기본 키'} · ${m}` })));
-  return { plan, pi: 0, model };
+  let nGemini = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i], p = providerOf(k), who = i ? '예비' : '기본';
+    if (!p) { log(`${i ? '예비 키 ' + i + '번째' : '기본 키'}는 어느 회사 키인지 알 수 없어 건너뜁니다 (Gemini는 AIza, GPT는 sk-, Claude는 sk-ant-로 시작).`, true); continue; }
+    if (p === 'gemini') {
+      // Gemini 키는 기본 키 + 예비 1개까지만 (무료 키 여러 개 돌려쓰기는 Google 약관상 한도 우회)
+      if (++nGemini > 2) { log('Gemini 예비 키는 1개만 씁니다. 나머지 Gemini 키는 건너뜁니다.', true); continue; }
+      if (!geminiModels) {
+        let extra;
+        if (isAuto($('fallback').value)) {
+          try {
+            extra = await listModels(k);
+            log(`예비 모델 자동: ${extra.filter(m => m !== model).length}개 (${extra.filter(m => m !== model).join(', ')})`);
+          } catch (e) {
+            extra = OLD_FALLBACK.split(', ');
+            log(`모델 목록을 못 받아 기본 예비 모델을 씁니다: ${e.message}`, true);
+          }
+        } else extra = $('fallback').value.split(',').map(s => s.trim());
+        geminiModels = [model, ...extra.filter((s, j, a) => s && s !== model && a.indexOf(s) === j)];
+      }
+      geminiModels.forEach(m => plan.push({ p, k, m, paid: i > 0, label: `${who} Gemini · ${m}` }));
+    } else if (p === 'gpt') {
+      let m = $('gptModel').value.trim();
+      if (!m) { try { m = await pickGptModel(k); } catch (e) { log(`GPT 키를 건너뜁니다: ${e.message}`, true); continue; } }
+      plan.push({ p, k, m, paid: true, label: `GPT · ${m}` });
+    } else {
+      const m = $('claudeModel').value.trim() || CLAUDE_DEFAULT;
+      plan.push({ p, k, m, paid: true, label: `Claude · ${m}` });
+    }
+  }
+  if (!plan.length) { log('쓸 수 있는 키가 없습니다. 설정의 키를 확인하세요.', true); return null; }
+  const paid = plan.filter(s => s.paid).map(s => s.label);
+  if (paid.length) log(`무료 한도가 끝나면 이어서 쓸 예비: ${paid.join(', ')}`);
+  return { plan, pi: 0, model, usage: {} };
 }
 // 작품 하나의 from~to 챕터 번역. P.pi(지금 쓰는 키·모델)는 다음 작품으로 이어진다.
 // 한도 소진 등 더 진행할 수 없으면 Fatal을 던진다.
@@ -726,11 +836,13 @@ async function translateWork(w, from, to, P, withVocab) {
         for (;;) {
           const p = P.plan[P.pi];
           try {
-            r = await translateChunk(p.k, p.m, paras, gloss, withVocab, P.pi < P.plan.length - 1);
+            r = await translateChunk(p, paras, gloss, withVocab, P.pi < P.plan.length - 1, P);
             break;
           } catch (e) {
-            if ((e instanceof Quota || e instanceof NoModel) && P.pi < P.plan.length - 1) {
-              log(`${e instanceof Quota ? '한도 초과' : '모델 없음'}: ${p.label} → ${P.plan[P.pi + 1].label}로 전환`);
+            if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) {
+              const nx = P.plan[P.pi + 1];
+              log(`${e instanceof Quota ? '한도 초과' : e instanceof BadKey ? '키 오류' : '모델 없음'}: ${p.label} → ${nx.label}로 전환`);
+              if (nx.paid && !p.paid) log(`유료 키로 전환합니다: ${nx.label} (쓴 만큼 요금이 나갑니다)`, true);
               P.pi++;
               continue;
             }
@@ -775,9 +887,11 @@ async function run() {
   log(`번역 시작: ${from}~${to}챕터`);
   try {
     await translateWork(w, from, to, P, $('optVocab').checked);
+    logUsage(P);
     log(stopReq ? '중지했습니다. [번역 시작]을 누르면 이어서 합니다.' : '선택한 챕터 번역이 끝났습니다. [읽기]를 누르세요.');
   } catch (e) {
     log(e instanceof Fatal ? e.message : `오류: ${e.message}`, true);
+    logUsage(P);
   } finally {
     await endRun();
   }
@@ -809,9 +923,11 @@ async function runAll() {
       if (!stopReq) log(`"${w.title}" 완료`);
       renderLibrary();
     }
+    logUsage(P);
     log(stopReq ? '중지했습니다. [남은 작품 모두 번역]을 누르면 이어서 합니다.' : '모든 작품 번역이 끝났습니다.');
   } catch (e) {
     log((e instanceof Fatal ? e.message : `오류: ${e.message}`) + ' 남은 작품은 다시 누르면 이어서 합니다.', true);
+    logUsage(P);
   } finally {
     await endRun();
   }
@@ -1129,6 +1245,8 @@ $('file').addEventListener('change', async () => {
 /* ---------- 설정 / 이벤트 ---------- */
 $('key').value = store.get('gemini-key', '');
 $('key2').value = store.get('gemini-key2', '');
+$('gptModel').value = store.get('gpt-model', '');
+$('claudeModel').value = store.get('claude-model', '');
 $('model').value = store.get('gemini-model', DEFAULT_MODEL);
 { const fb = store.get('gemini-fallback', DEFAULT_FALLBACK); $('fallback').value = fb === OLD_FALLBACK ? DEFAULT_FALLBACK : fb; }
 $('ghToken').value = store.get('gh-token', '');
@@ -1137,9 +1255,11 @@ if (!$('key').value && !$('ghToken').value) $('setCard').classList.remove('hidde
 $('setBtn').addEventListener('click', () => $('setCard').classList.toggle('hidden'));
 $('key').addEventListener('change', () => store.set('gemini-key', $('key').value.trim()));
 $('key2').addEventListener('change', () => store.set('gemini-key2', $('key2').value.trim()));
+$('gptModel').addEventListener('change', () => store.set('gpt-model', $('gptModel').value.trim()));
+$('claudeModel').addEventListener('change', () => store.set('claude-model', $('claudeModel').value.trim()));
 $('model').addEventListener('change', () => store.set('gemini-model', $('model').value.trim() || DEFAULT_MODEL));
 $('fallback').addEventListener('change', () => store.set('gemini-fallback', $('fallback').value.trim()));
-$('showKey').addEventListener('click', () => { const k = $('key'); k.type = k.type === 'password' ? 'text' : 'password'; $('showKey').textContent = k.type === 'password' ? '보기' : '숨기기'; });
+$('showKey').addEventListener('click', () => { const k = $('key'); k.type = k.type === 'password' ? 'text' : 'password'; $('key2').classList.toggle('show', k.type === 'text'); $('showKey').textContent = k.type === 'password' ? '보기' : '숨기기'; });
 $('ghTest').addEventListener('click', () => {
   store.set('gemini-key', $('key').value.trim());
   store.set('gemini-key2', $('key2').value.trim());
