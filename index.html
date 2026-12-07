@@ -185,6 +185,8 @@ ul.lib li:first-child{border-top:0}
 <h2>새 작품 추가</h2>
 <label for="ao3">AO3 작품 링크</label>
 <div class="row"><input id="ao3" type="text" inputmode="url" autocomplete="off" placeholder="https://archiveofourown.org/works/12345"><button class="sm" id="ao3Go" type="button">HTML 받기</button></div>
+<label style="display:flex;gap:.5em;align-items:center;margin:.4em 0"><input id="serMerge" type="checkbox" style="width:auto"> 고른 파일들을 한 권(시리즈)으로 합치기 — 파일 이름순으로 이어 붙여요</label>
+<input id="serTitle" type="text" autocomplete="off" placeholder="시리즈 제목 (비우면 첫 작품 제목)" style="display:none">
 <label class="file">받은 HTML 파일 선택 (여러 개 가능)<input id="file" type="file" multiple accept=".html,.htm,.txt,text/html,text/plain"></label>
 <p class="msg" id="msg"></p>
 </section>
@@ -1565,6 +1567,26 @@ $('ao3Go').addEventListener('click', () => {
   a.click();
   a.remove();
 });
+async function addSeries(files, title) {
+  const fs = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const texts = [];
+  for (const f of fs) texts.push(await f.text());
+  const id = await hashText('series\n' + texts.join('\n\u0000\n'));
+  let w = await getWork(id);
+  if (w) return { w, isNew: false };
+  const chapters = [];
+  let first = null;
+  fs.forEach((f, i) => {
+    const pw = parseWork(f.name, texts[i]);
+    if (!first) first = pw;
+    pw.chapters.forEach(c => chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(pw.title) ? `${pw.title} · ${c.title}` : c.title, chunks: {} })));
+  });
+  if (!chapters.length) return { w: null };
+  w = { id, title: title || (first && first.title) || fs[0].name, author: (first && first.author) || '', chapters, info: first && first.info, notesV: 1, fileName: fs[0].name, glossText: '', added: Date.now(), updated: Date.now() };
+  await db.put(w);
+  ghLater(() => pushWork(w));
+  return { w, isNew: true };
+}
 async function addFile(f) {
   const text = await f.text();
   const id = await hashText(text);
@@ -1594,12 +1616,20 @@ async function addFile(f) {
   ghLater(() => pushWork(w));
   return { w, isNew: true };
 }
+$('serMerge').addEventListener('change', () => { $('serTitle').style.display = $('serMerge').checked ? '' : 'none'; });
 $('file').addEventListener('change', async () => {
   const files = [...$('file').files];
   if (!files.length || running) return;
   let last = null;
   const added = [], bad = [];
   try {
+    if ($('serMerge').checked && files.length > 1) {
+      const r = await addSeries(files, clean($('serTitle').value));
+      if (!r.w) { log('본문을 찾지 못했어요.', true); return; }
+      renderLibrary(); work = r.w; showWork();
+      log(`"${r.w.title}" ${r.isNew ? '추가' : '(이미 있음)'}: ${files.length}개 파일, ${r.w.chapters.length}챕터. [번역 시작]을 누르세요.`);
+      return;
+    }
     for (const f of files) {
       try {
         const r = await addFile(f);
