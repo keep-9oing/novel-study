@@ -526,9 +526,34 @@ const CLAUDE_VERSION = '2026-10-21';
 // 거절(refusal) 시 서버가 다른 모델로 다시 시도해 주는 기능을 받는 모델
 const CLAUDE_FALLBACK_OK = /^claude-(opus-5-5|sonnet-5-5|fable-5-[12]|opus-5)$/;
 class BadKey extends Fatal {}     // 키가 틀렸거나 권한 없음 → 다음 후보로
+// 깨진 JSON에서도 "키": [ … ] 한 덩어리만 따로 꺼낸다 (따옴표 안은 건너뜀). 못 꺼내면 undefined
+function grabJson(raw, key) {
+  const m = raw.match(new RegExp('"' + key + '"\\s*:\\s*'));
+  if (!m) return undefined;
+  const i = m.index + m[0].length, open = raw[i];
+  if (open !== '[' && open !== '{') return undefined;
+  const close = open === '[' ? ']' : '}';
+  let depth = 0, inStr = false;
+  for (let j = i; j < raw.length; j++) {
+    const c = raw[j];
+    if (inStr) { if (c === '\\') j++; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === open) depth++;
+    else if (c === close && --depth === 0) { try { return JSON.parse(raw.slice(i, j + 1)); } catch (e) { return undefined; } }
+  }
+  return undefined;
+}
 function parseKo(raw, paras) {
   raw = String(raw || '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
-  const obj = JSON.parse(raw);
+  let obj;
+  try { obj = JSON.parse(raw); }
+  catch (e) {
+    // 표현 노트 따옴표 등이 깨져도 번역 문단만 멀쩡하면 그것만 살린다
+    const k = grabJson(raw, 'ko');
+    if (!Array.isArray(k)) throw e;
+    obj = { ko: k, vocab: grabJson(raw, 'vocab') || [], names: grabJson(raw, 'names') || [] };
+    log('응답 일부(표현 노트 등)가 깨져 번역 문단만 살렸습니다.', true);
+  }
   let ko = Array.isArray(obj.ko) ? obj.ko : Array.isArray(obj.pairs) ? obj.pairs.map(p => p && p.ko) : null;
   if (!ko || ko.length !== paras.length) throw new Error(`문단 수 불일치 (기대 ${paras.length}, 실제 ${ko ? ko.length : '없음'})`);
   ko = ko.map(k => clean(k));
@@ -611,7 +636,7 @@ async function errorOf(step, res) {
   return out;
 }
 async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
-  let n429 = 0, blocked = 0, n5xx = 0;
+  let n429 = 0, blocked = 0, n5xx = 0, nFmt = 0;
   const req = buildRequest(step, buildPrompt(paras, ctx, withVocab));
   for (let a = 1; a <= MAX_TRY; a++) {
     if (stopReq) return null;
@@ -649,6 +674,18 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
     } catch (e) {
       // Gemini 차단은 가끔 우연이라 한 번 더, GPT·Claude 거절은 바로 다른 엔진으로
       if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' ? 2 : 1)) throw new Refused(e.message);
+      // 문단 수가 계속 안 맞으면 반으로 나눠 따로 번역한다 (긴 묶음에서 모델이 문단을 쪼개거나 합칠 때)
+      if (paras.length > 4 && (/문단 수 불일치/.test(e.message) || ++nFmt >= 2)) {
+        const half = Math.ceil(paras.length / 2);
+        log(`${paras.length}문단 묶음이 형식에 안 맞아 ${half}문단씩 나눠 다시 요청합니다: ${e.message}`, true);
+        const A = await translateChunk(step, paras.slice(0, half), ctx, withVocab, canFallback, P);
+        if (!A) return null;
+        const B = await translateChunk(step, paras.slice(half), Object.assign({}, ctx, { prev: A.ko.slice(-2) }), withVocab, canFallback, P);
+        if (!B) return null;
+        const seen = new Set(), vocab = [];
+        for (const v of [...A.vocab, ...B.vocab]) { const t = v.term.toLowerCase(); if (!seen.has(t)) { seen.add(t); vocab.push(v); } }
+        return { ko: [...A.ko, ...B.ko], vocab, names: [...A.names, ...B.names], card: A.card || B.card, summary: B.summary || A.summary };
+      }
       log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
       await sleep(3000);
     }
