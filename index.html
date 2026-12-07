@@ -606,6 +606,8 @@ async function errorOf(step, res) {
     if (st === 529) out.st = 503;   // 과부하 → 서버 혼잡처럼 기다렸다 재시도
   }
   if (st === 404) out.noModel = true;
+  // 이 모델이 JSON 응답 등을 지원하지 않는 경우(예: 음성 전용 모델) → 오류로 멈추지 말고 다음 모델로
+  if (st === 400 && !out.badKey && /JSON mode|not enabled for this model|not supported for this model|does not support|unsupported/i.test(msg)) out.noModel = true;
   return out;
 }
 async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
@@ -715,7 +717,7 @@ function logUsage(P) {
 const SKIP_MODEL = /(transcri|tts|image|imagen|live|audio|embed|vision|robotics|computer-use|native|veo|aqa|-exp|thinking|learnlm|nano)/i;
 const modelFamily = n => n.replace(/-latest$/, '').replace(/-preview.*$/, '').replace(/-\d{3}$/, '');
 const modelVer = n => { const m = n.match(/^gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
-const modelTier = n => /flash-lite/.test(n) ? 2 : /pro/.test(n) ? 1 : 0;   // 0 flash, 1 pro, 2 flash-lite
+const modelTier = n => /flash-lite/.test(n) ? 1 : /pro/.test(n) ? 2 : 0;   // 0 flash, 1 flash-lite(무료 하루 한도가 큼), 2 pro
 async function listModels(key) {
   const names = [];
   let page = '';
@@ -736,7 +738,7 @@ async function listModels(key) {
     const score = x => (x === f ? 0 : /preview/.test(x) ? 2 : 1);
     if (!cur || score(n) < score(cur)) fam.set(f, n);
   }
-  // 순서: flash(최신부터) → pro(최신부터) → flash-lite(최신부터)
+  // 순서: flash(최신부터) → flash-lite(최신부터) → pro(최신부터)
   return [...fam.values()].sort((a, b) => modelTier(a) - modelTier(b) || modelVer(b) - modelVer(a) || (/preview/.test(a) ? 1 : 0) - (/preview/.test(b) ? 1 : 0));
 }
 const isAuto = v => !v.trim() || /^(자동|auto)$/i.test(v.trim());
