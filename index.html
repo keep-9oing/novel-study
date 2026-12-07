@@ -133,6 +133,15 @@ ul.lib li:first-child{border-top:0}
 .reader.eink .rpop{bottom:76px;border:3px solid #000;border-radius:0}
 .reader.eink .term{text-decoration-style:solid}
 .reader.eink .dlink{color:#000;text-decoration:underline}
+/* 형광펜·메모 */
+mark.hl{background:#fff1a6;color:inherit;padding:0}
+mark.hl.hasnote::after{content:"✎";font-size:.75em;margin-left:.15em;font-family:system-ui,sans-serif}
+.reader.eink mark.hl{background:#d4d4d4;color:#000}
+.rpop .dmemo{border:1px dashed var(--ink);padding:6px 8px;border-radius:6px}
+.rpop .dsent{font-size:.95em}
+#hlMemo{min-height:70px;font-family:inherit;font-size:16px}
+.rmarks .mkh{font-weight:700;margin:14px 0 4px}
+.rmarks .hlk span{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 /* 메뉴 숨김: 본문만, 오른쪽 아래에 작은 쪽수 */
 .rmini{display:none}
 .reader.nobar .rbar,.reader.nobar .rnav,.reader.nobar .rmarks{display:none}
@@ -1494,6 +1503,7 @@ function renderChapter(ci, para, keep) {
   if (ci < work.chapters.length - 1) html += `<button class="rnext" type="button" data-next="1">다음 챕터: ${esc(work.chapters[ci + 1].title)}</button>`;
   $('rText').innerHTML = `<div id="rCol" class="rcol">${html}<div class="rend"></div></div>`;
   $('rCh').value = String(ci);
+  applyHl();
   if (keep) {
     keep.shown.forEach(i => { const e = document.getElementById('rp' + i); if (e) e.classList.add('show'); });
     paginate();
@@ -1540,6 +1550,13 @@ function renderMarks() {
     const ch = work.chapters[m.ch];
     const label = `${m.ch + 1}장 · ${ch ? ch.paras[m.p] || '' : ''}`;
     box.insertAdjacentHTML('beforeend', `<div class="mk"><span data-go="${i}">${esc(label.slice(0, 80))}</span><button class="sm" type="button" data-del="${i}">삭제</button></div>`);
+  });
+  // 형광펜·메모 모아 보기 (책 순서대로)
+  const hl = (work.reading && work.reading.hl) || [];
+  box.insertAdjacentHTML('beforeend', `<p class="mkh">형광펜·메모 ${hl.length}개</p>`);
+  if (!hl.length) box.insertAdjacentHTML('beforeend', '<p class="note">문장의 단어를 누르면 나오는 [문장 형광펜]·[메모]로 남길 수 있습니다.</p>');
+  hl.map((h, i) => [h, i]).sort((x, y) => x[0].ch - y[0].ch || x[0].p - y[0].p || x[0].s - y[0].s).forEach(([h, i]) => {
+    box.insertAdjacentHTML('beforeend', `<div class="mk hlk"><span data-hgo="${i}"><b>${h.ch + 1}장</b> ${esc(h.text.slice(0, 90))}${h.note ? `<br><small>✎ ${esc(h.note.slice(0, 90))}</small>` : ''}</span><button class="sm" type="button" data-hdel="${i}">삭제</button></div>`);
   });
 }
 function openReader() {
@@ -1610,7 +1627,70 @@ function wordAt(x, y) {
   const re = /[.!?…]+["”’')\]]*\s+/g;
   let a = 0, b = full.length, m;
   while ((m = re.exec(full))) { const end = m.index + m[0].length; if (end <= at) a = end; else { b = end; break; } }
-  return { word, sentence: full.slice(a, b).trim().slice(0, 500) };
+  const seg = full.slice(a, b);
+  a += seg.length - seg.trimStart().length;   // 형광펜 범위는 앞뒤 공백 빼고
+  b -= seg.length - seg.trimEnd().length;
+  const rp = host.closest('.rp');
+  return { word, sentence: full.slice(a, b).slice(0, 500), p: rp ? +rp.dataset.i : -1, a, b };
+}
+
+/* ---------- 형광펜·메모: 문장 단위, work.reading.hl 에 저장 (읽던 위치와 함께 동기화) ---------- */
+const hlList = () => { const r = work.reading = work.reading || { marks: [] }; return (r.hl = r.hl || []); };
+const hlFind = (p, a, b) => hlList().findIndex(h => h.ch === rCh && h.p === p && h.s < b && h.e > a);
+function hlChanged() {
+  savePos(true);
+  refreshReader(work, rCh);
+}
+// 문단 글자 위치(s~e)를 <mark>로 감싼다. 용어 밑줄 등 태그가 섞여도 글자 조각마다 감싼다
+function applyHl() {
+  const list = (work.reading && work.reading.hl) || [];
+  list.forEach((h, idx) => {
+    if (h.ch !== rCh) return;
+    const en = document.querySelector('#rp' + h.p + ' .en');
+    if (!en) return;
+    const tw = document.createTreeWalker(en, NodeFilter.SHOW_TEXT);
+    const segs = [];
+    let pos = 0, n;
+    while ((n = tw.nextNode())) {
+      const L = n.data.length, s = Math.max(h.s, pos), e = Math.min(h.e, pos + L);
+      if (s < e) segs.push([n, s - pos, e - pos]);
+      pos += L;
+    }
+    let last = null;
+    segs.forEach(([node, s, e]) => {
+      const r = document.createRange();
+      r.setStart(node, s); r.setEnd(node, e);
+      const mk = document.createElement('mark');
+      mk.className = 'hl';
+      mk.dataset.h = idx;
+      r.surroundContents(mk);
+      last = mk;
+    });
+    if (last && h.note) last.classList.add('hasnote');   // 메모 표시(✎)는 CSS로: 글자 위치가 바뀌지 않게
+  });
+}
+function memoEditor(i, hit) {
+  const h = i >= 0 ? hlList()[i] : null;
+  rWord = Object.assign({}, rWord, { hlIdx: i, hit });
+  showPop(`<p class="dw">메모</p><p class="dsent" lang="en">${esc(h ? h.text : hit.sentence)}</p><textarea id="hlMemo" rows="3" placeholder="이 문장에 남길 메모">${esc(h && h.note || '')}</textarea>`,
+    `<button class="sm" type="button" data-hl="save">저장</button>${h && h.note ? '<button class="sm" type="button" data-hl="unnote">메모 지우기</button>' : ''}`);
+  setTimeout(() => { const t = $('hlMemo'); if (t) t.focus(); }, 0);
+}
+function hlAction(act) {
+  const st = rWord || {};
+  const hit = st.hit;
+  const list = hlList();
+  let i = hit ? hlFind(hit.p, hit.a, hit.b) : -1;
+  if (act === 'memo') { memoEditor(i, hit); return; }
+  if (act === 'add' && hit && i < 0) list.push({ ch: rCh, p: hit.p, s: hit.a, e: hit.b, text: hit.sentence, at: Date.now() });
+  else if (act === 'del' && i >= 0) list.splice(i, 1);
+  else if (act === 'save' || act === 'unnote') {
+    const note = act === 'save' ? clean($('hlMemo').value) : '';
+    if (i < 0 && note && hit) { list.push({ ch: rCh, p: hit.p, s: hit.a, e: hit.b, text: hit.sentence, at: Date.now() }); i = list.length - 1; }
+    if (i >= 0) { if (note) list[i].note = note; else delete list[i].note; list[i].at = Date.now(); }
+  }
+  hidePop();
+  hlChanged();
 }
 const baseForm = w => w.replace(/[’']s$/i, '').replace(/’/g, "'").toLowerCase();
 // 영어 뜻·발음: 키 없는 공개 사전. 실패하면 조용히 넘어간다
@@ -1700,10 +1780,18 @@ const koHtml = o => `<p class="dko"><b>${esc(o.ko || '')}</b>${o.pos ? ` <small>
 let rWord = null;
 async function showWord(hit) {
   const w = baseForm(hit.word);
-  rWord = { w, sentence: hit.sentence };
+  rWord = { w, sentence: hit.sentence, hit };
   const cached = koCache()[koKey(w, hit.sentence)];
-  const tok = showPop(`<p class="dw"><b lang="en">${esc(hit.word)}</b></p><div id="dEn" class="dm">사전 찾는 중…</div><div id="dKo">${cached ? koHtml(cached) : ''}</div>`,
-    `${cached ? '' : '<button class="sm" type="button" data-ko="1">한국어 뜻</button>'}<a class="dlink" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(w)}" target="_blank" rel="noopener">네이버 사전</a>`);
+  // 이미 칠한 문장이면 그 범위·메모를 보여 주고 지우기/고치기
+  const hi = hit.p >= 0 ? hlFind(hit.p, hit.a, hit.b) : -1;
+  const h = hi >= 0 ? hlList()[hi] : null;
+  if (h) Object.assign(hit, { a: h.s, b: h.e, sentence: h.text });
+  const memo = h && h.note ? `<p class="dmemo">✎ ${esc(h.note)}</p>` : '';
+  const hlBtns = hit.p < 0 ? '' : h
+    ? `<button class="sm" type="button" data-hl="memo">${h.note ? '메모 고치기' : '메모'}</button><button class="sm" type="button" data-hl="del">형광펜 지우기</button>`
+    : '<button class="sm" type="button" data-hl="add">문장 형광펜</button><button class="sm" type="button" data-hl="memo">메모</button>';
+  const tok = showPop(`${memo}<p class="dw"><b lang="en">${esc(hit.word)}</b></p><div id="dEn" class="dm">사전 찾는 중…</div><div id="dKo">${cached ? koHtml(cached) : ''}</div>`,
+    `${cached ? '' : '<button class="sm" type="button" data-ko="1">한국어 뜻</button>'}<a class="dlink" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(w)}" target="_blank" rel="noopener">네이버 사전</a>${hlBtns}`);
   const d = await dictEn(w);
   if (tok !== rPopTok) return;
   $('dEn').innerHTML = d ? enHtml(d, w) : '<span class="dnone">영어 사전에 없거나 연결이 안 됩니다.</span>';
@@ -1782,19 +1870,23 @@ $('rText').addEventListener('click', e => {
 $('rPop').addEventListener('click', e => {
   const t = e.target;
   if (t.closest('a')) return;
+  if (t.closest('textarea, input')) return;
   if (t.closest('[data-ko]')) { lookupKo(t.closest('[data-ko]')); return; }
+  if (t.closest('[data-hl]')) { hlAction(t.closest('[data-hl]').dataset.hl); return; }
   if (t.closest('[data-close]') || !t.closest('button')) hidePop();
 });
-$('rMarkBtn').addEventListener('click', () => { $('rSet').classList.add('hidden'); const b = $('rMarks'); b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) renderMarks(); });
+$('rMarkBtn').addEventListener('click', () => { $('rSet').classList.add('hidden'); const b = $('rMarks'); b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) renderMarks(); relayout(); });
 $('rMarks').addEventListener('click', e => {
   const r = work.reading = work.reading || { marks: [] };
   const marks = r.marks = r.marks || [];
-  const t = e.target;
+  const t = e.target.closest('[data-hgo], [data-hdel]') || e.target;
+  if (t.dataset.hgo !== undefined) { const h = hlList()[+t.dataset.hgo]; $('rMarks').classList.add('hidden'); if (h) renderChapter(h.ch, h.p); return; }
+  if (t.dataset.hdel !== undefined) { const h = hlList().splice(+t.dataset.hdel, 1)[0]; savePos(true); renderMarks(); if (h && h.ch === rCh) refreshReader(work, rCh); return; }
   if (t.dataset.add) { marks.unshift({ ch: rCh, p: rAnchor, at: Date.now() }); savePos(true); renderMarks(); }
   else if (t.dataset.del !== undefined) { marks.splice(+t.dataset.del, 1); savePos(true); renderMarks(); }
   else if (t.dataset.go !== undefined) { const m = marks[+t.dataset.go]; $('rMarks').classList.add('hidden'); renderChapter(m.ch, m.p); }
 });
-$('rSetBtn').addEventListener('click', () => { $('rMarks').classList.add('hidden'); $('rSet').classList.toggle('hidden'); if ($('rSet').classList.contains('hidden')) endKeyTest(); });
+$('rSetBtn').addEventListener('click', () => { $('rMarks').classList.add('hidden'); $('rSet').classList.toggle('hidden'); if ($('rSet').classList.contains('hidden')) endKeyTest(); relayout(); });
 $('rFull').addEventListener('click', () => { if (isFull()) exitFull(); else enterFull(); });
 $('rFullAuto').addEventListener('change', () => { rFullAuto = $('rFullAuto').checked; store.set('read-full', rFullAuto ? '1' : '0'); });
 document.addEventListener('fullscreenchange', fullLabel);
