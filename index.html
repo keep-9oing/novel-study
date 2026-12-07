@@ -174,7 +174,8 @@ ul.lib li:first-child{border-top:0}
 <details>
 <summary style="cursor:pointer;font-weight:600;min-height:36px;margin-top:10px">EPUB으로 저장 (Play 북 등)</summary>
 <label class="chk"><input id="optKo" type="checkbox" checked> 한국어 번역 넣기 (끄면 영어 원문만)</label>
-<label class="chk"><input id="optKe" type="checkbox" checked> 챕터 끝 Key Expressions 넣기</label>
+<label class="chk"><input id="optKe" type="checkbox" checked> Key Expressions 넣기</label>
+<label class="chk"><input id="optKeMid" type="checkbox" checked> 표현 노트를 본문 중간(묶음마다)에 넣기 (끄면 챕터 맨 끝)</label>
 <button id="epub" type="button" style="width:100%">EPUB 저장</button>
 </details>
 </section>
@@ -1444,12 +1445,29 @@ p.ko{font-size:.86em;line-height:1.55;margin:0;padding-left:.6em;border-left:2px
 .vocab-item{font-size:.88em;margin-bottom:.7em;page-break-inside:avoid;break-inside:avoid}
 .vocab-term{font-weight:bold}
 .vocab-note{color:#333}
-.vocab-item a{color:#333;text-decoration:none}`;
+.vocab-item a{color:#333;text-decoration:none}
+.vocab-mid{margin:.2em 0 1.5em;padding:.5em .7em;border:1px solid #888;page-break-inside:avoid;break-inside:avoid}
+.vocab-mid h2{font-size:.9em;margin:0 0 .5em}`;
 const xhtml = (title, body) => `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
 <head><meta charset="utf-8"/><title>${esc(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
 <body>${body}</body></html>`;
+// 표현 노트 목록을 HTML로. lo~hi 문단 안에서 표현이 나오는 첫 문단으로 "본문 보기" 링크를 건다
+function vocabItems(vs, lower, lo, hi) {
+  let html = '';
+  for (const v of vs) {
+    const needle = v.term.replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    let at = -1;
+    if (needle) for (let i = lo; i < hi; i++) if (lower[i].includes(needle)) { at = i; break; }
+    const link = at >= 0 ? ` <a href="#p${at + 1}">(본문 보기)</a>` : '';
+    html += `<div class="vocab-item" lang="ko" xml:lang="ko"><span class="vocab-term" lang="en" xml:lang="en">${esc(v.term)}</span> : ${esc(v.meaning)}${link}`;
+    if (v.note) html += `<br/><span class="vocab-note">- ${esc(v.note)}</span>`;
+    html += '</div>';
+  }
+  return html;
+}
+// withKe: false(없음) · true(챕터 맨 끝) · 'chunk'(번역 묶음마다 그 바로 아래)
 function chapterBody(ch, withKo, withKe) {
   const ko = chKo(ch), vocab = chVocab(ch);
   const lower = ch.paras.map(p => p.toLowerCase());
@@ -1461,24 +1479,19 @@ function chapterBody(ch, withKo, withKe) {
   };
   let html = `<section epub:type="chapter"><h1 class="chapter-title">${esc(ch.title)}</h1>`;
   html += noteBlock('Chapter Summary', nn.summary, nk.summary) + noteBlock('Chapter Notes', nn.notes, nk.notes);
+  const cs = csOf(ch), seenT = new Set();
   ch.paras.forEach((en, i) => {
     html += `<div class="para-block" id="p${i + 1}"><p class="en">${esc(en)}</p>`;
     if (withKo) html += `<p class="ko" lang="ko" xml:lang="ko">${esc(ko[i])}</p>`;
     html += '</div>';
+    if (withKe === 'chunk' && ((i + 1) % cs === 0 || i === ch.paras.length - 1)) {
+      const k = Math.floor(i / cs), vs = [];
+      for (const v of (ch.chunks[k] && ch.chunks[k].vocab) || []) { const t = v.term.toLowerCase(); if (!seenT.has(t)) { seenT.add(t); vs.push(v); } }
+      if (vs.length) html += `<div class="vocab-mid"><h2>Key Expressions</h2>${vocabItems(vs, lower, k * cs, i + 1)}</div>`;
+    }
   });
   html += noteBlock('Chapter End Notes', nn.end, nk.end);
-  if (withKe && vocab.length) {
-    html += '<div class="vocab-section"><h2>Key Expressions</h2>';
-    for (const v of vocab) {
-      const needle = v.term.replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-      const at = needle ? lower.findIndex(p => p.includes(needle)) : -1;
-      const link = at >= 0 ? ` <a href="#p${at + 1}">(본문 보기)</a>` : '';
-      html += `<div class="vocab-item" lang="ko" xml:lang="ko"><span class="vocab-term" lang="en" xml:lang="en">${esc(v.term)}</span> : ${esc(v.meaning)}${link}`;
-      if (v.note) html += `<br/><span class="vocab-note">- ${esc(v.note)}</span>`;
-      html += '</div>';
-    }
-    html += '</div>';
-  }
+  if (withKe === true && vocab.length) html += `<div class="vocab-section"><h2>Key Expressions</h2>${vocabItems(vocab, lower, 0, lower.length)}</div>`;
   return html + '</section>';
 }
 // EPUB 한 권을 만든다. 앱(브라우저)과 서버(Node)가 같이 쓴다. zip은 JSZip 인스턴스, type은 'blob' 또는 'nodebuffer'
@@ -1522,7 +1535,7 @@ async function buildEpub() {
   if (!window.JSZip) { log('EPUB 도구를 불러오지 못했습니다. 인터넷 연결 후 새로고침하세요.', true); return; }
   const chs = work.chapters.filter(ch => chDone(ch) === chunkCount(ch));
   if (!chs.length) { log('번역이 끝난 챕터가 아직 없습니다.', true); return; }
-  const withKo = $('optKo').checked, withKe = $('optKe').checked;
+  const withKo = $('optKo').checked, withKe = $('optKe').checked ? ($('optKeMid').checked ? 'chunk' : true) : false;
   const { data: blob, name } = await makeEpub(work, chs, withKo, withKe, new JSZip(), 'blob');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
