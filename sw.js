@@ -1,6 +1,6 @@
 // 학습 서재 오프라인 캐시: 앱 화면은 인터넷이 없어도 열리게 한다.
 // 번역 데이터는 페이지가 IndexedDB에 따로 보관하므로 여기서는 앱 파일만 다룬다.
-const CACHE = 'study-shell-v17';
+const CACHE = 'study-shell-v18';
 const SHELL = ['./', './index.html'];
 // 아이콘·EPUB 도구는 없어도 앱이 돌아가므로 실패해도 넘어간다 (폰에서 아이콘 파일을 못 올린 경우 등)
 const EXTRA = ['./manifest.webmanifest', './icon-192.png', './icon-512.png',
