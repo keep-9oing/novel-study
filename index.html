@@ -134,6 +134,11 @@ ul.lib li:first-child{border-top:0}
 .reader.eink .rpop{bottom:76px;border:3px solid #000;border-radius:0}
 .reader.eink .term{text-decoration-style:solid}
 .reader.eink .dlink{color:#000;text-decoration:underline}
+/* 메뉴 숨김: 본문만, 오른쪽 아래에 작은 쪽수 */
+.rmini{display:none}
+.reader.nobar .rbar,.reader.nobar .rnav,.reader.nobar .rmarks{display:none}
+.reader.nobar .rmini{display:block;position:absolute;right:10px;bottom:4px;font-size:13px;line-height:1.2;color:var(--mute);pointer-events:none;font-variant-numeric:tabular-nums}
+.reader.nobar .rpop{bottom:16px}
 </style>
 </head>
 <body>
@@ -233,18 +238,21 @@ ul.lib li:first-child{border-top:0}
 <button class="sm" id="rBig" type="button" aria-label="글자 크게">가+</button>
 <button class="sm" id="rMarkBtn" type="button">책갈피</button>
 <button class="sm" id="rSetBtn" type="button">설정</button>
+<button class="sm" id="rFull" type="button">전체 화면</button>
 </div>
 <div id="rMarks" class="rmarks hidden"></div>
 <div id="rSet" class="rmarks hidden">
 <label class="chk"><input id="rEink" type="checkbox"> 전자잉크 모드 (흰 바탕·검은 글자, 효과 없음, 큰 버튼)</label>
+<label class="chk"><input id="rFullAuto" type="checkbox"> 읽기 화면을 열면 전체 화면 (크롬 주소창·탭 숨김)</label>
 <label class="chk">전체 새로고침: <input id="rFlashN" type="number" min="0" max="99" style="width:5em"> 페이지마다 (0 = 끔, 전자잉크 모드에서만)</label>
 <div class="row"><button class="sm" id="rFlashNow" type="button">잔상 제거</button><button class="sm" id="rKeyBtn" type="button">키 테스트</button></div>
 <div id="rKeyOut" class="keyout hidden"></div>
-<p class="note">넘기기: 화면 왼쪽 1/4 = 이전, 오른쪽 1/4 = 다음. 가운데 단어 탭 = 사전. 번역은 문단 오른쪽 위 [번] 버튼. 아래 쪽수를 누르면 잔상 제거.</p>
+<p class="note">넘기기: 화면 왼쪽 1/4 = 이전, 오른쪽 1/4 = 다음. 가운데 단어 탭 = 사전. 가운데 빈 곳 탭 = 메뉴 숨기기/보이기. 번역은 문단 오른쪽 위 [번] 버튼. 아래 쪽수를 누르면 잔상 제거.</p>
 </div>
 <article id="rText" class="rtext"></article>
 <div class="rnav"><button id="rUp" type="button" aria-label="이전 페이지">◀ 이전</button><button id="rPage" class="rpg" type="button" aria-label="쪽수 (누르면 잔상 제거)">1/1</button><button id="rDown" type="button" aria-label="다음 페이지">다음 ▶</button></div>
 <div id="rPop" class="rpop hidden" role="status"></div>
+<div id="rMini" class="rmini" aria-hidden="true"></div>
 <div id="rFlash" class="rflash hidden"></div>
 </div>
 
@@ -1327,6 +1335,28 @@ function markTerms(paras, vocab) {
    애니메이션 없이 즉시 바뀐다(전자잉크 잔상 방지). 위치는 항상 '문단 번호'로 기억한다. */
 let rPage = 0, rPages = 1, rW = 1, rAnchor = 0, rTurns = 0, rBox = '', rKeyTest = false, rLastKey = null, rPopTok = 0;
 let rEink = store.get('read-eink', '1') === '1';
+let rBars = store.get('read-bars', '1') === '1';       // 위·아래 메뉴 보이기
+let rFullAuto = store.get('read-full', '1') === '1';   // 읽기 화면을 열면 전체 화면(주소창·탭 숨김)
+// 크롬 전체 화면: 앱 설치 없이 주소로 들어와도 주소창·상태 표시줄을 숨긴다 (사용자가 누른 직후에만 가능)
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function enterFull() {
+  const el = document.documentElement, fn = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!fn || isFull()) return;
+  try { const p = fn.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+function exitFull() {
+  const fn = document.exitFullscreen || document.webkitExitFullscreen;
+  if (!fn || !isFull()) return;
+  try { const p = fn.call(document); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+function fullLabel() { $('rFull').textContent = isFull() ? '전체 화면 끄기' : '전체 화면'; }
+function setBars(on) {
+  rBars = on;
+  store.set('read-bars', on ? '1' : '0');
+  $('reader').classList.toggle('nobar', !on);
+  if (!on) { $('rMarks').classList.add('hidden'); $('rSet').classList.add('hidden'); endKeyTest(); }
+  relayout();   // 바로 다시 나눠서 중간 화면이 한 번 더 그려지지 않게 (전자잉크)
+}
 let rFlashN = Math.max(0, parseInt(store.get('read-flash', '10'), 10) || 0);
 let rKeys = (() => { try { const k = JSON.parse(store.get('read-keys', '{}')); return { next: k.next || [], prev: k.prev || [] }; } catch (e) { return { next: [], prev: [] }; } })();
 function applyReaderPrefs() {
@@ -1370,7 +1400,7 @@ function showPage(p) {
   const col = $('rCol'), box = $('rText');
   if (col) col.style.transform = rPage ? `translateX(${-rPage * rW}px)` : 'none';
   box.scrollLeft = 0; box.scrollTop = 0;
-  $('rPage').textContent = `${rPage + 1}/${rPages}`;
+  $('rPage').textContent = $('rMini').textContent = `${rPage + 1}/${rPages}`;
 }
 // 지금 페이지의 기준 문단: 이 페이지에서 시작하는 첫 문단, 없으면 앞 페이지에서 이어지는 문단
 function currentPara() {
@@ -1510,8 +1540,12 @@ function openReader() {
     const d = chDone(c), n = chunkCount(c);
     return `<option value="${i}">${i + 1}. ${esc(c.title)}${d === n ? '' : d ? ' (일부 번역)' : ' (번역 전)'}</option>`;
   }).join('');
+  if (rFullAuto) enterFull();
   $('reader').classList.remove('hidden');
   $('rText').innerHTML = '';
+  setBars(rBars);
+  $('rFullAuto').checked = rFullAuto;
+  fullLabel();
   applyReaderPrefs();
   document.body.style.overflow = 'hidden';
   renderChapter(Math.min(pos.ch || 0, work.chapters.length - 1), pos.p || 0);
@@ -1524,6 +1558,7 @@ function closeReader() {
   $('rMarks').classList.add('hidden');
   $('rSet').classList.add('hidden');
   hidePop();
+  exitFull();
   document.body.style.overflow = '';
   renderLibrary();
 }
@@ -1731,7 +1766,9 @@ $('rText').addEventListener('click', e => {
   if (hit) { showWord(hit); return; }
   const ko = t.closest('.ko');
   if (ko && rMode === 'tap' && $('rPop').classList.contains('hidden')) { toggleKo(ko.parentElement); return; }
-  hidePop();
+  // 가운데 빈 곳: 팝업이 떠 있으면 닫기만, 아니면 위·아래 메뉴 숨기기/보이기
+  if (!$('rPop').classList.contains('hidden')) { hidePop(); return; }
+  setBars(!rBars);
 });
 $('rPop').addEventListener('click', e => {
   const t = e.target;
@@ -1749,7 +1786,11 @@ $('rMarks').addEventListener('click', e => {
   else if (t.dataset.go !== undefined) { const m = marks[+t.dataset.go]; $('rMarks').classList.add('hidden'); renderChapter(m.ch, m.p); }
 });
 $('rSetBtn').addEventListener('click', () => { $('rMarks').classList.add('hidden'); $('rSet').classList.toggle('hidden'); if ($('rSet').classList.contains('hidden')) endKeyTest(); });
-$('rEink').addEventListener('change', () => { rEink = $('rEink').checked; store.set('read-eink', rEink ? '1' : '0'); applyReaderPrefs(); });
+$('rFull').addEventListener('click', () => { if (isFull()) exitFull(); else enterFull(); });
+$('rFullAuto').addEventListener('change', () => { rFullAuto = $('rFullAuto').checked; store.set('read-full', rFullAuto ? '1' : '0'); });
+document.addEventListener('fullscreenchange', fullLabel);
+document.addEventListener('webkitfullscreenchange', fullLabel);
+$('rEink').addEventListener('change',() => { rEink = $('rEink').checked; store.set('read-eink', rEink ? '1' : '0'); applyReaderPrefs(); });
 $('rFlashN').addEventListener('change', () => { rFlashN = Math.max(0, Math.min(99, parseInt($('rFlashN').value, 10) || 0)); $('rFlashN').value = String(rFlashN); store.set('read-flash', String(rFlashN)); });
 $('rFlashNow').addEventListener('click', flash);
 // 창 크기·패널 열고 닫기 → 다시 나누기
