@@ -97,6 +97,7 @@ ul.lib li:first-child{border-top:0}
 .term{text-decoration:underline;text-decoration-style:dotted;cursor:help}
 .rvocab{border-top:1px dashed var(--mute);margin-top:2em;padding-top:1em;font-family:system-ui,"Noto Sans KR",sans-serif;font-size:.85em}
 .rvocab div{margin:0 0 .7em}
+.rvocab.mid{border:1px solid var(--mute);border-radius:6px;padding:.6em .8em;margin:.3em 0 1.6em}
 .rnext{margin:2em 0;width:100%}
 .rnav{display:flex;border-top:1px solid var(--ink)}
 .rnav button{flex:1;border-radius:0;border:0;border-right:1px solid var(--line);min-height:52px}
@@ -1301,15 +1302,21 @@ function renderChapter(ci, para, keep) {
   html += `<h1>${esc(ch.title)}</h1>`;
   html += noteBlock('Chapter Summary', nn.summary, nk.summary) + noteBlock('Chapter Notes', nn.notes, nk.notes);
   if (!done) html += `<p class="note">${chDone(ch) ? '이 챕터는 일부만 번역되었습니다.' : '이 챕터는 아직 번역되지 않았습니다.'}</p>`;
+  // 표현 노트는 번역 묶음(20문단쯤)이 끝날 때마다 그 바로 아래에 (같은 표현은 처음 한 번만)
+  const cs = csOf(ch), seenT = new Set();
   ch.paras.forEach((p, i) => {
     html += `<div class="rp" id="rp${i}" data-i="${i}"><p class="en">${en[i]}</p>${ko[i] ? `<p class="ko" lang="ko">${esc(ko[i])}</p>` : ''}</div>`;
+    if ((i + 1) % cs === 0 || i === ch.paras.length - 1) {
+      const vs = [];
+      for (const v of (ch.chunks[Math.floor(i / cs)] && ch.chunks[Math.floor(i / cs)].vocab) || []) { const t = v.term.toLowerCase(); if (!seenT.has(t)) { seenT.add(t); vs.push(v); } }
+      if (vs.length) {
+        html += '<section class="rvocab mid"><b>Key Expressions</b>';
+        vs.forEach(v => { html += `<div><b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>- ${esc(v.note)}` : ''}</div>`; });
+        html += '</section>';
+      }
+    }
   });
   html += noteBlock('Chapter End Notes', nn.end, nk.end);
-  if (vocab.length) {
-    html += '<section class="rvocab"><b>Key Expressions</b>';
-    vocab.forEach(v => { html += `<div><b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>- ${esc(v.note)}` : ''}</div>`; });
-    html += '</section>';
-  }
   if (ci < work.chapters.length - 1) html += `<button class="rnext" type="button" data-next="1">다음 챕터: ${esc(work.chapters[ci + 1].title)}</button>`;
   $('rText').innerHTML = html;
   $('rCh').value = String(ci);
