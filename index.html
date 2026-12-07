@@ -209,7 +209,9 @@ ul.lib li:first-child{border-top:0}
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_FALLBACK = '자동';
 const OLD_FALLBACK = 'gemini-flash-lite-latest, gemini-2.5-flash-lite';
-const CHUNK = 8;            // 한 번에 보내는 문단 수
+const CHUNK = 20;           // 새로 번역하는 챕터의 한 번에 보내는 문단 수
+const LEGACY_CHUNK = 8;     // 예전에 8문단씩 번역하다 만 챕터는 그대로 8
+const csOf = ch => ch.cs || (Object.keys(ch.chunks || {}).length ? LEGACY_CHUNK : CHUNK);
 const GAP_MS = 7000;        // 무료 등급 호출 간격
 const MAX_TRY = 5;
 const $ = id => document.getElementById(id);
@@ -417,6 +419,7 @@ function buildPrompt(paras, ctx, withVocab) {
   if (clean(ctx.glossText)) blocks.push(`[이름표 — 이미 확정된 표기. 그대로 써]\n${ctx.glossText.trim()}`);
   if (clean(ctx.card)) blocks.push(`[작품 카드 — 인물·관계·말투·배경. 번역할 때 참고해. 번역 노트가 다르면 노트가 이긴다]\n${ctx.card.trim()}`);
   if (clean(ctx.summary)) blocks.push(`[지금까지 줄거리 — 흐름 파악용. 다시 번역하지 마]\n${ctx.summary.trim()}`);
+  if (ctx.askSummary && clean(ctx.unsum)) blocks.push(`[줄거리에 아직 반영 안 된 앞부분 번역 — 줄거리 갱신용. 다시 번역하지 마]\n${ctx.unsum.trim()}`);
   if (ctx.prev && ctx.prev.length) blocks.push(`[바로 앞 문단의 번역 — 이름·말투 참고용이야. 다시 번역하지 마]\n${ctx.prev.join('\n\n')}`);
   const vocabRule = withVocab
     ? '4. "vocab": 영어 학습자에게 유용한 숙어·구동사·표현 3~5개를 {"term": "...", "meaning": "...", "note": "..."} 형태로 넣어. term은 본문에 나온 형태 그대로, meaning은 한국어 뜻, note는 이 문맥에서의 쓰임을 한국어 한 문장으로.'
@@ -449,7 +452,7 @@ ${blocks.length ? '\n' + blocks.join('\n\n') + '\n' : ''}
 - "ko": 번역 문단 배열 (${n}개)
 - "vocab": 표현 노트 배열
 - "names": 새 이름표 항목 배열${cardRule}
-- "summary": ${clean(ctx.summary) ? '위 [지금까지 줄거리]에 이번 조각 내용을 이어 붙여 전체를' : '이번 조각 내용을'} 4~6줄(500자 이내)로 정리한 문자열. 원문에 없는 내용은 쓰지 마.
+${ctx.askSummary ? `\n- "summary": ${clean(ctx.summary) ? '위 [지금까지 줄거리]에 ' + (clean(ctx.unsum) ? '[줄거리에 아직 반영 안 된 앞부분 번역]과 ' : '') + '이번 조각 내용을 이어 붙여 전체를' : '이번 조각 내용을'} 4~6줄(500자 이내)로 정리한 문자열. 원문에 없는 내용은 쓰지 마.` : ''}
 
 [원문 문단]
 ${JSON.stringify(paras)}`;
@@ -467,6 +470,23 @@ function prevKo(w, ci, k) {
   }
   return [];
 }
+// 번역이 끝난 묶음들의 한국어 문단을 순서대로
+function doneKo(w) {
+  const out = [];
+  for (const ch of w.chapters) for (let k = 0; k < chunkCount(ch); k++) { const r = ch.chunks[k]; if (r && !r.failed) out.push(r.ko); }
+  return out;
+}
+// 줄거리는 3묶음마다 한 번만 갱신(요청·출력 절약). 건너뛴 묶음은 갱신할 때 번역문으로 함께 알려준다.
+function makeCtx(w, ci, k) {
+  const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: prevKo(w, ci, k), askSummary: false, unsum: '' };
+  const list = doneKo(w);
+  const behind = Math.max(0, list.length - (w.sumN == null ? list.length : w.sumN));
+  if (!clean(w.summary) || behind >= 2) {
+    ctx.askSummary = true;
+    if (behind > 0) ctx.unsum = list.slice(-Math.min(behind, 4)).map(ko => ko.join('\n')).join('\n\n').slice(-9000);
+  }
+  return ctx;
+}
 // 번역 결과의 새 이름·작품 카드·줄거리를 작품에 반영
 function absorbContext(w, r) {
   const have = parseGloss(w.glossText);
@@ -480,7 +500,7 @@ function absorbContext(w, r) {
   }
   if (add.length) w.glossText = (w.glossText ? w.glossText.replace(/\s+$/, '') + '\n' : '') + add.join('\n');
   if (!clean(w.card) && clean(r.card)) w.card = String(r.card).trim();
-  if (clean(r.summary)) w.summary = String(r.summary).trim();
+  if (clean(r.summary)) { w.summary = String(r.summary).trim(); w.sumN = doneKo(w).length + 1; }
   delete r.names; delete r.card; delete r.summary;
   if (work === w) showContext();
 }
@@ -648,7 +668,7 @@ async function translateExtra(w, texts, P) {
   const out = [];
   for (let k = 0; k < texts.length; k += CHUNK) {
     const paras = texts.slice(k, k + CHUNK);
-    const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: [] };
+    const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: [], askSummary: false };
     let r;
     planHome(P);
     for (;;) {
@@ -797,7 +817,7 @@ async function ghDelete(f, message) {
 let ghQueue = Promise.resolve();
 const ghLater = fn => (ghQueue = ghQueue.then(fn).catch(e => setSync('동기화 실패: ' + e.message, true)));
 let remoteIndex = [];
-const chunkCount = ch => Math.ceil(ch.paras.length / CHUNK);
+const chunkCount = ch => Math.ceil(ch.paras.length / csOf(ch));
 const chDone = ch => Object.keys(ch.chunks).length;
 function entryOf(w) {
   const total = w.chapters.reduce((s, c) => s + chunkCount(c), 0), done = w.chapters.reduce((s, c) => s + chDone(c), 0);
@@ -1045,7 +1065,9 @@ async function translateWork(w, from, to, P, withVocab) {
     changed += await translateExtras(w, -1, P, saveX);
     for (let ci = from - 1; ci < to; ci++) {
       if (stopReq) break;
-      const ch = w.chapters[ci], n = chunkCount(ch);
+      const ch = w.chapters[ci];
+      if (!ch.cs) ch.cs = csOf(ch);
+      const n = chunkCount(ch);
       changed += await translateExtras(w, ci, P, saveX);
       if (stopReq) break;
       if (chDone(ch) === n) continue;
@@ -1053,8 +1075,9 @@ async function translateWork(w, from, to, P, withVocab) {
       for (let k = 0; k < n; k++) {
         if (stopReq) break;
         if (ch.chunks[k]) continue;
-        const paras = ch.paras.slice(k * CHUNK, (k + 1) * CHUNK);
-        const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: prevKo(w, ci, k) };
+        const cs = csOf(ch);
+        const paras = ch.paras.slice(k * cs, (k + 1) * cs);
+        const ctx = makeCtx(w, ci, k);
         let r, used = null;
         planHome(P);
         for (;;) {
@@ -1066,7 +1089,7 @@ async function translateWork(w, from, to, P, withVocab) {
           } catch (e) {
             if (e instanceof Refused) {
               // 이 묶음만 뒤쪽 엔진들로 다시 시도 (지금 쓰는 엔진은 그대로 유지)
-              log(`${p.label}가 이 부분(${ci + 1}챕터 ${k * CHUNK + 1}~${k * CHUNK + paras.length}문단)을 거절했습니다: ${e.message}`, true);
+              log(`${p.label}가 이 부분(${ci + 1}챕터 ${k * cs + 1}~${k * cs + paras.length}문단)을 거절했습니다: ${e.message}`, true);
               for (let j = P.pi + 1; j < P.plan.length && !r; j++) {
                 const q = P.plan[j];
                 if (q.p === p.p && q.k === p.k) continue;   // 같은 회사·같은 키의 다른 모델은 같은 기준이라 건너뜀
@@ -1185,7 +1208,7 @@ function chKo(ch) {
   const ko = [];
   for (let k = 0; k < chunkCount(ch); k++) {
     const c = ch.chunks[k];
-    const n = Math.min(CHUNK, ch.paras.length - k * CHUNK);
+    const cs = csOf(ch), n = Math.min(cs, ch.paras.length - k * cs);
     for (let i = 0; i < n; i++) ko.push(c ? c.ko[i] : '');
   }
   return ko;
