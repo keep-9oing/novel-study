@@ -712,7 +712,7 @@ function logUsage(P) {
 
 /* ---------- 자동 모델 목록 ---------- */
 // 이미지·음성·실시간·임베딩 등 글 번역에 못 쓰는 모델은 뺀다
-const SKIP_MODEL = /(tts|image|imagen|live|audio|embed|vision|robotics|computer-use|native|veo|aqa|-exp|thinking|learnlm|nano)/i;
+const SKIP_MODEL = /(transcri|tts|image|imagen|live|audio|embed|vision|robotics|computer-use|native|veo|aqa|-exp|thinking|learnlm|nano)/i;
 const modelFamily = n => n.replace(/-latest$/, '').replace(/-preview.*$/, '').replace(/-\d{3}$/, '');
 const modelVer = n => { const m = n.match(/^gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
 const modelTier = n => /flash-lite/.test(n) ? 2 : /pro/.test(n) ? 1 : 0;   // 0 flash, 1 pro, 2 flash-lite
