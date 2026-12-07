@@ -185,8 +185,8 @@ ul.lib li:first-child{border-top:0}
 <h2>새 작품 추가</h2>
 <label for="ao3">AO3 작품 링크</label>
 <div class="row"><input id="ao3" type="text" inputmode="url" autocomplete="off" placeholder="https://archiveofourown.org/works/12345"><button class="sm" id="ao3Go" type="button">HTML 받기</button></div>
-<label style="display:flex;gap:.5em;align-items:center;margin:.4em 0"><input id="serMerge" type="checkbox" style="width:auto"> 고른 파일들을 한 권(시리즈)으로 합치기 — 파일 이름순으로 이어 붙여요</label>
-<input id="serTitle" type="text" autocomplete="off" placeholder="시리즈 제목 (비우면 첫 작품 제목)" style="display:none">
+<label style="display:flex;gap:.5em;align-items:center;margin:.4em 0"><input id="serMerge" type="checkbox" style="width:auto"> 고른 파일들을 한 권(시리즈)으로 합치기 — "Part N of 시리즈명" 순서로 이어 붙여요</label>
+<input id="serTitle" type="text" autocomplete="off" placeholder="시리즈 제목 (비우면 파일 속 시리즈명, 없으면 첫 작품 제목)" style="display:none">
 <label class="file">받은 HTML 파일 선택 (여러 개 가능)<input id="file" type="file" multiple accept=".html,.htm,.txt,text/html,text/plain"></label>
 <p class="msg" id="msg"></p>
 </section>
@@ -1568,21 +1568,23 @@ $('ao3Go').addEventListener('click', () => {
   a.remove();
 });
 async function addSeries(files, title) {
-  const fs = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  const texts = [];
-  for (const f of fs) texts.push(await f.text());
-  const id = await hashText('series\n' + texts.join('\n\u0000\n'));
+  let items = [];
+  for (const f of files) {
+    const text = await f.text();
+    const m = text.match(/Part\s*(?:<[^>]+>\s*)?(\d+)\s*(?:<\/[^>]+>\s*)?of\b/i);
+    items.push({ f, text, part: m ? +m[1] : null, pw: parseWork(f.name, text) });
+  }
+  const byPart = items.every(x => x.part != null);
+  items.sort((a, b) => byPart ? a.part - b.part : a.f.name.localeCompare(b.f.name, undefined, { numeric: true }));
+  const id = await hashText('series\n' + items.map(x => x.text).join('\n\u0000\n'));
   let w = await getWork(id);
   if (w) return { w, isNew: false };
   const chapters = [];
-  let first = null;
-  fs.forEach((f, i) => {
-    const pw = parseWork(f.name, texts[i]);
-    if (!first) first = pw;
-    pw.chapters.forEach(c => chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(pw.title) ? `${pw.title} · ${c.title}` : c.title, chunks: {} })));
-  });
+  const first = items[0].pw;
+  for (const { pw } of items) pw.chapters.forEach(c => chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(pw.title) ? `${pw.title} · ${c.title}` : c.title, chunks: {} })));
   if (!chapters.length) return { w: null };
-  w = { id, title: title || (first && first.title) || fs[0].name, author: (first && first.author) || '', chapters, info: first && first.info, notesV: 1, fileName: fs[0].name, glossText: '', added: Date.now(), updated: Date.now() };
+  const ser = ((first.info && first.info.tags.find(t => /^series$/i.test(t[0]))) || [])[1] || '';
+  w = { id, title: title || ser || first.title || items[0].f.name, author: first.author || '', chapters, info: first.info, notesV: 1, fileName: items[0].f.name, glossText: '', added: Date.now(), updated: Date.now() };
   await db.put(w);
   ghLater(() => pushWork(w));
   return { w, isNew: true };
