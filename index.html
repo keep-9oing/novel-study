@@ -123,6 +123,9 @@ ul.lib li:first-child{border-top:0}
 .reader.eink{--bg:#fff;--ink:#000;--mute:#000;--line:#000;--panel:#fff;--acc:#000;--accink:#fff;--accbg:#fff;color-scheme:light;background:#fff;color:#000}
 .reader.eink *,.reader.eink *::before,.reader.eink *::after{transition:none!important;animation:none!important;box-shadow:none!important;text-shadow:none!important;scroll-behavior:auto!important}
 .reader.eink .rp .ko,.reader.eink .rn .ko{color:#000;border-left:1.5px solid #000}
+/* 번역만: 한국어를 본문처럼, 영어·표현 노트는 숨김 */
+.m-ko .hasko>.en,.m-ko .rvocab{display:none}
+.m-ko .rp .ko,.m-ko .rn .ko,.reader.eink .m-ko .rp .ko,.reader.eink .m-ko .rn .ko{margin:0;padding:0;border:0;font-size:1em;line-height:1.9;color:var(--ink);font-family:"Noto Serif KR","Nanum Myeongjo",serif}
 .reader.eink button,.reader.eink .rbar select,.reader.eink input{background:#fff;color:#000;border:2px solid #000}
 .reader.eink .m-tap .show>.kb{background:#000;color:#fff}
 .reader.eink .rbar button{min-height:46px}
@@ -1300,7 +1303,7 @@ async function runAll() {
 }
 
 /* ---------- 읽기 모드 ---------- */
-const MODES = [['tap', '번역: 탭하면'], ['all', '번역: 항상'], ['en', '번역: 숨김']];
+const MODES = [['tap', '번역: 탭하면'], ['all', '번역: 항상'], ['ko', '번역만'], ['en', '번역: 숨김']];
 let rMode = store.get('read-mode', 'tap');
 let rSize = +store.get('read-size', '19') || 19;
 let rCh = 0, rSaveT = null, rPushT = null;
@@ -1480,7 +1483,7 @@ function renderChapter(ci, para, keep) {
   const noteBlock = (label, en, kt) => {
     if (!en) return '';
     const k = kt ? String(kt).split('\n\n') : [];
-    return `<section class="rnote"><b>${label}</b>${en.split('\n\n').map((p, n) => `<div class="rn">${k[n] ? kb : ''}<p class="en" lang="en">${esc(p)}</p>${k[n] ? `<p class="ko" lang="ko">${esc(k[n])}</p>` : ''}</div>`).join('')}</section>`;
+    return `<section class="rnote"><b>${label}</b>${en.split('\n\n').map((p, n) => `<div class="rn${k[n] ? ' hasko' : ''}">${k[n] ? kb : ''}<p class="en" lang="en">${esc(p)}</p>${k[n] ? `<p class="ko" lang="ko">${esc(k[n])}</p>` : ''}</div>`).join('')}</section>`;
   };
   html += `<h1>${esc(ch.title)}</h1>`;
   html += noteBlock('Chapter Summary', nn.summary, nk.summary) + noteBlock('Chapter Notes', nn.notes, nk.notes);
@@ -1488,7 +1491,7 @@ function renderChapter(ci, para, keep) {
   // 표현 노트는 번역 묶음(20문단쯤)이 끝날 때마다 그 바로 아래에 (같은 표현은 처음 한 번만)
   const cs = csOf(ch), seenT = new Set();
   ch.paras.forEach((p, i) => {
-    html += `<div class="rp" id="rp${i}" data-i="${i}">${ko[i] ? kb : ''}<p class="en" lang="en">${en[i]}</p>${ko[i] ? `<p class="ko" lang="ko">${esc(ko[i])}</p>` : ''}</div>`;
+    html += `<div class="rp${ko[i] ? ' hasko' : ''}" id="rp${i}" data-i="${i}">${ko[i] ? kb : ''}<p class="en" lang="en">${en[i]}</p>${ko[i] ? `<p class="ko" lang="ko">${esc(ko[i])}</p>` : ''}</div>`;
     if ((i + 1) % cs === 0 || i === ch.paras.length - 1) {
       const vs = [];
       for (const v of (ch.chunks[Math.floor(i / cs)] && ch.chunks[Math.floor(i / cs)].vocab) || []) { const t = v.term.toLowerCase(); if (!seenT.has(t)) { seenT.add(t); vs.push(v); } }
