@@ -151,6 +151,7 @@ ul.lib li:first-child{border-top:0}
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
 <div class="row"><button id="srvBtn" type="button">서버에서 번역</button><button id="srvGet" type="button">서버 결과 받기</button></div>
+<div class="row"><button id="srvEpub" type="button">EPUB을 OneDrive로 (서버)</button></div>
 <p class="note">서버 번역은 GitHub에서 대신 번역해서 폰을 꺼도 됩니다. 시작하고 몇 분~몇 시간 뒤에 [서버 결과 받기]를 누르세요. (처음 한 번: GitHub 토큰에 Actions 읽기/쓰기 권한, 저장소에 GEMINI_API_KEY 비밀값 필요)</p>
 <div class="track"><div class="fill" id="fill"></div></div>
 <div class="stat"><span id="statL"></span><span id="statR"></span></div>
@@ -1001,7 +1002,7 @@ function setRunning(on) {
   running = on;
   $('start').disabled = on; $('stop').disabled = !on;
   $('allBtn').disabled = on; $('allStop').disabled = !on;
-  $('file').disabled = on; $('epub').disabled = on; $('epubShare').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on;
+  $('file').disabled = on; $('epub').disabled = on; $('epubShare').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on; $('srvEpub').disabled = on;
 }
 async function keepAwake() {
   try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -1444,16 +1445,11 @@ function chapterBody(ch, withKo, withKe) {
   }
   return html + '</section>';
 }
-async function buildEpub(share) {
-  if (!work) return;
-  if (!window.JSZip) { log('EPUB 도구를 불러오지 못했습니다. 인터넷 연결 후 새로고침하세요.', true); return; }
-  const chs = work.chapters.filter(ch => chDone(ch) === chunkCount(ch));
-  if (!chs.length) { log('번역이 끝난 챕터가 아직 없습니다.', true); return; }
-  const withKo = $('optKo').checked, withKe = $('optKe').checked;
+// EPUB 한 권을 만든다. 앱(브라우저)과 서버(Node)가 같이 쓴다. zip은 JSZip 인스턴스, type은 'blob' 또는 'nodebuffer'
+async function makeEpub(work, chs, withKo, withKe, zip, type) {
   const h = work.id.padEnd(32, '0');
   const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
   const bookTitle = work.title + (withKo ? ' (영한 학습)' : ' (English)');
-  const zip = new JSZip();
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
   zip.file('META-INF/container.xml', `<?xml version="1.0" encoding="utf-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
@@ -1481,8 +1477,17 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 </manifest>
 <spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
 </package>`);
-  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE' });
+  const data = await zip.generateAsync({ type, mimeType: 'application/epub+zip', compression: 'DEFLATE' });
   const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '_study' : '_en') + '.epub';
+  return { data, name };
+}
+async function buildEpub(share) {
+  if (!work) return;
+  if (!window.JSZip) { log('EPUB 도구를 불러오지 못했습니다. 인터넷 연결 후 새로고침하세요.', true); return; }
+  const chs = work.chapters.filter(ch => chDone(ch) === chunkCount(ch));
+  if (!chs.length) { log('번역이 끝난 챕터가 아직 없습니다.', true); return; }
+  const withKo = $('optKo').checked, withKe = $('optKe').checked;
+  const { data: blob, name } = await makeEpub(work, chs, withKo, withKe, new JSZip(), 'blob');
   // 공유: 폰의 공유 화면을 열어 OneDrive 등으로 바로 보낸다 (지원하지 않으면 그냥 저장)
   if (share) {
     const file = new File([blob], name, { type: 'application/epub+zip' });
@@ -1600,12 +1605,12 @@ $('ghTest').addEventListener('click', () => {
   });
 });
 $('refresh').addEventListener('click', () => { if (!running) ghLater(syncNow); });
-async function ghDispatch(inputs) {
-  const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/workflows/translate.yml/dispatches`, { method: 'POST', body: { ref: 'main', inputs } });
+async function ghDispatch(inputs, wf) {
+  const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/workflows/${wf || 'translate.yml'}/dispatches`, { method: 'POST', body: { ref: 'main', inputs } });
   if (r.status === 204) return;
   let m = '';
   try { m = (await r.json()).message || ''; } catch (e) {}
-  if (r.status === 403 || r.status === 404 || r.status === 422) throw new GhError(r.status, `서버 번역을 시작하지 못했습니다 (${r.status}). 토큰에 Actions 읽기/쓰기 권한이 있어야 하고 저장소에 translate.yml이 있어야 합니다. ${m}`);
+  if (r.status === 403 || r.status === 404 || r.status === 422) throw new GhError(r.status, `서버 번역을 시작하지 못했습니다 (${r.status}). 토큰에 Actions 읽기/쓰기 권한이 있어야 하고 저장소에 translate.yml·epub.yml이 있어야 합니다. ${m}`);
   throw await ghFail(r);
 }
 $('srvBtn').addEventListener('click', async () => {
@@ -1622,6 +1627,20 @@ $('srvBtn').addEventListener('click', async () => {
     await ghDispatch({ work_id: w.id, from: String(from), to: String(to), vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
     log(`서버 번역을 시작했습니다 (${from}~${to}챕터). 폰을 꺼도 됩니다. 앱을 켜 두면 1분마다 새 번역이 자동으로 들어옵니다.`);
     srvWatch(true);
+  } catch (e) { log(e.message, true); }
+});
+$('srvEpub').addEventListener('click', async () => {
+  if (!work || running) return;
+  if (!ghOn()) { log('서버 작업은 GitHub 토큰이 필요합니다. 설정에서 넣어 주세요.', true); return; }
+  const w = work;
+  try {
+    log('작품을 GitHub에 올리는 중…');
+    w.updated = Date.now();
+    await db.put(w);
+    await ghQueue;
+    await pushWork(w);
+    await ghDispatch({ work_id: w.id }, 'epub.yml');
+    log('EPUB 만들기를 시작했습니다. 1~2분 뒤 OneDrive의 Books 폴더에 올라갑니다. 번역이 끝난 챕터만 들어갑니다.');
   } catch (e) { log(e.message, true); }
 });
 $('srvGet').addEventListener('click', async () => {
