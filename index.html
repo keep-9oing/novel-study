@@ -105,7 +105,16 @@ ul.lib li:first-child{border-top:0}
 .rnext{margin:2em 0;width:100%}
 .rnav{display:flex;border-top:1px solid var(--ink)}
 .rnav button{flex:1;border-radius:0;border:0;border-right:1px solid var(--line);min-height:52px}
-.rpop{position:fixed;left:12px;right:12px;bottom:64px;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:16px;z-index:30}
+.rpop{position:fixed;left:12px;right:12px;bottom:64px;max-height:55vh;overflow:auto;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:16px;z-index:30;max-width:40em;margin:0 auto}
+.rpop p{margin:0 0 .5em}
+.rpop .dw{font-size:1.2em}
+.rpop .dph,.rpop .dm i{color:var(--mute)}
+.rpop .dko{border-left:3px solid var(--ink);padding-left:.6em}
+.rpop .dnone{color:var(--mute);font-size:.9em}
+.dbtn{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.dlink{color:var(--acc);font-weight:600;padding:8px 4px}
+.rtext .en{-webkit-touch-callout:none}
+.rtext .en.pressing{-webkit-user-select:none;user-select:none}
 </style>
 </head>
 <body>
@@ -1431,12 +1440,169 @@ function openReader() {
   document.body.style.overflow = 'hidden';
   renderChapter(Math.min(pos.ch || 0, work.chapters.length - 1), pos.p || 0);
 }
+/* ---------- 읽기 화면: 단어 사전 팝업 (영어 단어를 길게 누르면) ---------- */
+let rPopTok = 0;
+function showPop(html, btns) {
+  const pop = $('rPop');
+  pop.innerHTML = html + `<div class="dbtn">${btns || ''}<button class="sm" type="button" data-close="1">닫기</button></div>`;
+  pop.classList.remove('hidden');
+  return ++rPopTok;
+}
+function hidePop() { rPopTok++; $('rPop').classList.add('hidden'); }
+// 탭한 자리의 영어 단어와 그 문장
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); return c && { node: c.offsetNode, off: c.offset }; }
+  if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); return r && { node: r.startContainer, off: r.startOffset }; }
+  return null;
+}
+const WCH = /[A-Za-z'’-]/;
+function wordAt(x, y) {
+  const c = caretAt(x, y);
+  if (!c || !c.node || c.node.nodeType !== 3) return null;
+  const host = c.node.parentElement && c.node.parentElement.closest('.en');
+  if (!host || !$('rText').contains(host)) return null;
+  const t = c.node.data;
+  let s = Math.min(c.off, t.length), e = s;
+  while (s > 0 && WCH.test(t[s - 1])) s--;
+  while (e < t.length && WCH.test(t[e])) e++;
+  while (s < e && /['’-]/.test(t[s])) s++;
+  while (e > s && /['’-]/.test(t[e - 1])) e--;
+  const word = t.slice(s, e);
+  if (!/[A-Za-z]/.test(word)) return null;
+  // 줄 끝 빈칸을 눌렀는데 옆 단어가 잡히는 것 막기: 단어 상자 안을 눌렀는지 확인
+  const rg = document.createRange();
+  rg.setStart(c.node, s); rg.setEnd(c.node, e);
+  if (![...rg.getClientRects()].some(r => x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6)) return null;
+  const pre = document.createRange();
+  pre.setStart(host, 0); pre.setEnd(c.node, s);
+  const full = host.textContent, at = pre.toString().length;
+  const re = /[.!?…]+["”’')\]]*\s+/g;
+  let a = 0, b = full.length, m;
+  while ((m = re.exec(full))) { const end = m.index + m[0].length; if (end <= at) a = end; else { b = end; break; } }
+  const seg = full.slice(a, b);
+  return { word, sentence: full.slice(a, b).trim().slice(0, 500) };
+}
+
+const baseForm = w => w.replace(/[’']s$/i, '').replace(/’/g, "'").toLowerCase();
+// 영어 뜻·발음: 키 없는 공개 사전. 실패하면 조용히 넘어간다
+const dictMem = new Map();
+async function dictEn(w) {
+  if (dictMem.has(w)) return dictMem.get(w);
+  const tries = [w];
+  if (/ies$/.test(w)) tries.push(w.slice(0, -3) + 'y');
+  if (/es$/.test(w)) tries.push(w.slice(0, -2));
+  if (/s$/.test(w)) tries.push(w.slice(0, -1));
+  if (/ied$/.test(w)) tries.push(w.slice(0, -3) + 'y');
+  if (/ed$/.test(w)) tries.push(w.slice(0, -2), w.slice(0, -1));
+  if (/ing$/.test(w)) tries.push(w.slice(0, -3), w.slice(0, -3) + 'e');
+  for (const t of tries.filter((x, i, a) => x.length > 1 && a.indexOf(x) === i)) {
+    let r;
+    try { r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(t)); } catch (e) { return null; }
+    if (r.ok) {
+      const d = await r.json().catch(() => null);
+      if (Array.isArray(d) && d.length) { dictMem.set(w, d); return d; }
+    } else if (r.status !== 404) return null;
+  }
+  dictMem.set(w, null);
+  return null;
+}
+function enHtml(d, w) {
+  const head = d[0].word || w;
+  const ph = d.map(x => x.phonetic || ((x.phonetics || []).find(p => p.text) || {}).text).find(Boolean);
+  let out = `<p class="dhead">${head.toLowerCase() !== w ? `→ <b lang="en">${esc(head)}</b> ` : ''}${ph ? `<span class="dph">${esc(ph)}</span>` : ''}</p>`;
+  const ms = [];
+  d.forEach(x => (x.meanings || []).forEach(m => ms.push(m)));
+  ms.slice(0, 3).forEach(m => {
+    out += `<p class="dm"><i>${esc(m.partOfSpeech || '')}</i> ${(m.definitions || []).slice(0, 2).map((f, n) => `${n + 1}. ${esc(f.definition)}`).join(' ')}</p>`;
+  });
+  return out;
+}
+// 한국어 뜻: 버튼을 눌렀을 때만 Gemini에 묻고, 단어+문장 단위로 저장해 다시 묻지 않는다
+const DICT_KO_MAX = 500;
+const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+const koKey = (w, s) => w + '|' + hashStr(s);
+function koCache() { try { return JSON.parse(store.get('dict-ko', '{}')) || {}; } catch (e) { return {}; } }
+function koSave(k, v) {
+  const c = koCache();
+  delete c[k];
+  c[k] = v;
+  const ks = Object.keys(c);
+  ks.slice(0, Math.max(0, ks.length - DICT_KO_MAX)).forEach(x => delete c[x]);
+  store.set('dict-ko', JSON.stringify(c));
+}
+let dictModels = null;
+async function askKo(word, sentence) {
+  const key = [$('key').value.trim(), ...extraKeys()].map(stripPaid).find(k => providerOf(k) === 'gemini');
+  if (!key) throw new Error('설정에 Gemini 키가 없습니다.');
+  const prompt = `영어 소설을 읽는 한국인 학습자를 위한 사전입니다.
+문장: "${sentence}"
+이 문장에서 "${word}"가 쓰인 뜻을 한국어로 짧게 알려 주세요.
+JSON으로만 답하세요: {"ko":"이 문장 속 뜻(짧게)","pos":"품사(한국어)","note":"뉘앙스나 쓰임 한 줄, 없으면 빈 문자열"}`;
+  const step = m => ({ p: 'gemini', k: key, m });
+  const tryModel = async m => {
+    const q = buildRequest(step(m), prompt);
+    const res = await fetch(q.url, q.init);
+    if (!res.ok) {
+      const e = await errorOf(step(m), res);
+      const err = new Error(e.badKey ? 'Gemini 키 오류' : e.exhausted ? '오늘 한도를 다 썼습니다' : `오류 ${e.st} ${e.msg}`.trim());
+      err.next = !e.badKey && (e.noModel || e.exhausted || e.st === 429 || e.st >= 500);
+      throw err;
+    }
+    const { text } = replyOf(step(m), await res.json());
+    try { return JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); }
+    catch (e) { return { ko: clean(text).slice(0, 120) }; }
+  };
+  // 저장해 둔 모델을 먼저 (모델 목록 요청도 아끼기), 안 되면 목록에서 flash-lite부터
+  const saved = store.get('dict-model', '');
+  let last = null;
+  if (saved) { try { return await tryModel(saved); } catch (e) { if (!e.next) throw e; last = e; } }
+  if (!dictModels) {
+    let list;
+    try { list = await listModels(key); } catch (e) { list = OLD_FALLBACK.split(', '); }
+    dictModels = [...list.filter(m => /flash-lite/.test(m)), ...list.filter(m => !/flash-lite|pro/.test(m))];
+  }
+  for (const m of dictModels.filter(x => x !== saved).slice(0, 3)) {
+    try { const o = await tryModel(m); store.set('dict-model', m); return o; }
+    catch (e) { if (!e.next) throw e; last = e; }
+  }
+  throw last || new Error('쓸 수 있는 모델이 없습니다.');
+}
+const koHtml = o => `<p class="dko"><b>${esc(o.ko || '')}</b>${o.pos ? ` <small>(${esc(o.pos)})</small>` : ''}${o.note ? `<br>${esc(o.note)}` : ''}</p>`;
+let rWord = null;
+async function showWord(hit) {
+  const w = baseForm(hit.word);
+  rWord = { w, sentence: hit.sentence };
+  const cached = koCache()[koKey(w, hit.sentence)];
+  const tok = showPop(`<p class="dw"><b lang="en">${esc(hit.word)}</b></p><div id="dEn" class="dm">사전 찾는 중…</div><div id="dKo">${cached ? koHtml(cached) : ''}</div>`,
+    `${cached ? '' : '<button class="sm" type="button" data-ko="1">한국어 뜻</button>'}<a class="dlink" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(w)}" target="_blank" rel="noopener">네이버 사전</a>`);
+  const d = await dictEn(w);
+  if (tok !== rPopTok) return;
+  $('dEn').innerHTML = d ? enHtml(d, w) : '<span class="dnone">영어 사전에 없거나 연결이 안 됩니다.</span>';
+}
+async function lookupKo(btn) {
+  if (!rWord) return;
+  const { w, sentence } = rWord, tok = rPopTok;
+  btn.disabled = true;
+  btn.textContent = '묻는 중…';
+  try {
+    const o = await askKo(w, sentence);
+    koSave(koKey(w, sentence), o);
+    if (tok !== rPopTok) return;
+    $('dKo').innerHTML = koHtml(o);
+    btn.remove();
+  } catch (e) {
+    if (tok !== rPopTok) return;
+    $('dKo').innerHTML = `<p class="dnone">한국어 뜻을 못 가져왔습니다: ${esc(e.message)}</p>`;
+    btn.disabled = false;
+    btn.textContent = '다시 시도';
+  }
+}
 function closeReader() {
   savePos();
   flushProgress();
   $('reader').classList.add('hidden');
   $('rMarks').classList.add('hidden');
-  $('rPop').classList.add('hidden');
+  hidePop();
   document.body.style.overflow = '';
   renderLibrary();
 }
@@ -1453,23 +1619,46 @@ $('rBig').addEventListener('click', () => { rSize = Math.min(30, rSize + 1); sto
 $('rUp').addEventListener('click', () => { const b = $('rText'); b.scrollTop -= b.clientHeight * 0.9; });
 $('rDown').addEventListener('click', () => { const b = $('rText'); b.scrollTop += b.clientHeight * 0.9; });
 $('rText').addEventListener('scroll', () => { clearTimeout($('rText')._t); $('rText')._t = setTimeout(() => savePos(), 400); });
+let rPress = null, rLong = false;
+$('rText').addEventListener('pointerdown', e => {
+  rLong = false;
+  clearTimeout(rPress && rPress.t);
+  const en = e.target.closest && e.target.closest('.en');
+  if (!en || e.button > 0) { rPress = null; return; }
+  en.classList.add('pressing');
+  const x = e.clientX, y = e.clientY;
+  rPress = { x, y, en, t: setTimeout(() => {
+    const hit = wordAt(x, y);
+    if (hit) { rLong = true; showWord(hit); }
+  }, 450) };
+});
+const endPress = () => { if (!rPress) return; clearTimeout(rPress.t); const en = rPress.en; setTimeout(() => en.classList.remove('pressing'), 0); rPress = null; };
+$('rText').addEventListener('pointermove', e => { if (rPress && Math.hypot(e.clientX - rPress.x, e.clientY - rPress.y) > 10) endPress(); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('rText').addEventListener(t, endPress));
+$('rText').addEventListener('scroll', endPress, { passive: true });
+$('rText').addEventListener('contextmenu', e => { if (e.target.closest('.en')) e.preventDefault(); });
 $('rText').addEventListener('click', e => {
+  if (rLong) { rLong = false; return; }   // 길게 눌러 사전을 띄운 뒤 따라오는 클릭은 무시
+  if (e.target.closest('a')) return;
   const term = e.target.closest('.term');
   if (term) {
     const v = chVocab(work.chapters[rCh])[+term.dataset.v];
-    if (v) {
-      const pop = $('rPop');
-      pop.innerHTML = `<b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>${esc(v.note)}` : ''}`;
-      pop.classList.remove('hidden');
-    }
+    if (v) showPop(`<b lang="en">${esc(v.term)}</b> : ${esc(v.meaning)}${v.note ? `<br>${esc(v.note)}` : ''}`);
     return;
   }
-  $('rPop').classList.add('hidden');
+  if (!$('rPop').classList.contains('hidden')) { hidePop(); return; }
   if (e.target.closest('[data-next]')) { renderChapter(rCh + 1, 0); return; }
   const p = e.target.closest('.rp, .rn');
-  if (p && rMode === 'tap') p.classList.toggle('show');
+  if (p && rMode === 'tap') { p.classList.toggle('show'); return; }
+  const hit = wordAt(e.clientX, e.clientY);
+  if (hit) showWord(hit);
 });
-$('rPop').addEventListener('click', () => $('rPop').classList.add('hidden'));
+$('rPop').addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('a')) return;
+  if (t.closest('[data-ko]')) { lookupKo(t.closest('[data-ko]')); return; }
+  if (t.closest('[data-close]') || !t.closest('button')) hidePop();
+});
 $('rMarkBtn').addEventListener('click', () => { const b = $('rMarks'); b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) renderMarks(); });
 $('rMarks').addEventListener('click', e => {
   const r = work.reading = work.reading || { marks: [] };
