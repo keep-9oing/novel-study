@@ -557,7 +557,7 @@ function grabJson(raw, key) {
 function isUntrans(src, ko) {
   const s = String(src || ''), k = String(ko || '').trim();
   if (k === '(번역되지 않음)') return true;
-  if ((s.match(/[A-Za-z\u00C0-\u024F\u3040-\u30ff\u4e00-\u9fff]/g) || []).length < 4) return false;   // *** 같은 구분선, 짧은 감탄사
+  if ((s.replace(/[\uAC00-\uD7A3]/g, '').match(/\p{L}/gu) || []).length < 4) return false;   // *** 같은 구분선, 짧은 감탄사
   if (k === s.trim()) return true;
   if (!/[\uAC00-\uD7A3]/.test(k)) return true;
   const han = (k.match(/[\u4e00-\u9fff]/g) || []).length;
