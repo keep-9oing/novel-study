@@ -114,6 +114,8 @@ ul.lib li:first-child{border-top:0}
 .dbtn{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .dlink{color:var(--acc);font-weight:600;padding:8px 4px}
 .rtext .en{-webkit-touch-callout:none}
+.rtext{-webkit-tap-highlight-color:transparent}
+::highlight(dictword){background:var(--acc);color:var(--accink)}
 .rtext .en.pressing{-webkit-user-select:none;user-select:none}
 </style>
 </head>
@@ -1500,7 +1502,8 @@ function showPop(html, btns) {
   pop.classList.remove('hidden');
   return ++rPopTok;
 }
-function hidePop() { rPopTok++; $('rPop').classList.add('hidden'); }
+function markWord(rg) { try { if (window.CSS && CSS.highlights) { CSS.highlights.delete('dictword'); if (rg) CSS.highlights.set('dictword', new Highlight(rg)); } } catch (e) {} }
+function hidePop() { markWord(null); rPopTok++; $('rPop').classList.add('hidden'); }
 // 탭한 자리의 영어 단어와 그 문장
 function caretAt(x, y) {
   if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); return c && { node: c.offsetNode, off: c.offset }; }
@@ -1533,7 +1536,7 @@ function wordAt(x, y) {
   while ((m = re.exec(full))) { const end = m.index + m[0].length; if (end <= at) a = end; else { b = end; break; } }
   const seg = full.slice(a, b);
   const rpEl = host.closest('.rp');
-  return { word, sentence: full.slice(a, b).trim().slice(0, 500), para: rpEl ? +rpEl.dataset.i : null };
+  return { word, range: rg, sentence: full.slice(a, b).trim().slice(0, 500), para: rpEl ? +rpEl.dataset.i : null };
 }
 
 const baseForm = w => w.replace(/[’']s$/i, '').replace(/’/g, "'").toLowerCase();
@@ -1625,6 +1628,8 @@ let rWord = null;
 async function showWord(hit) {
   const w = baseForm(hit.word);
   rWord = { w, sentence: hit.sentence, para: hit.para };
+  try { const sl = window.getSelection(); if (sl) sl.removeAllRanges(); } catch (e) {}
+  markWord(hit.range);
   const cached = koCache()[koKey(w, hit.sentence)];
   const tok = showPop(`<p class="dw"><b lang="en">${esc(hit.word)}</b></p><div id="dEn" class="dm">사전 찾는 중…</div><div id="dKo">${cached ? koHtml(cached) : ''}</div>`,
     `${cached ? '' : '<button class="sm" type="button" data-ko="1">한국어 뜻</button>'}${hit.para != null ? '<button class="sm" type="button" data-redo="1">이 문단 다시 번역</button>' : ''}<a class="dlink" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(w)}" target="_blank" rel="noopener">네이버 사전</a>`);
