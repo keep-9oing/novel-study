@@ -170,6 +170,10 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
 <div class="row"><button id="scanUn" type="button">원문 남은 곳 찾아 되돌리기</button></div>
+<details id="frBox" style="margin:.4em 0"><summary style="cursor:pointer;font-weight:600;min-height:36px">번역문 찾아 바꾸기 (이 작품 전체)</summary>
+<input id="frFind" type="text" autocomplete="off" placeholder="찾을 말 (예: 펩퍼)" style="margin:.3em 0">
+<input id="frRepl" type="text" autocomplete="off" placeholder="바꿀 말 (예: 페퍼)" style="margin:.3em 0">
+<div class="row"><button id="frGo" type="button">몇 군데인지 보기</button></div></details>
 <div id="redoBox" class="hidden" style="margin:.4em 0;padding:.5em .7em;border:1px solid var(--mute);border-radius:6px"></div>
 <div class="row"><button id="srvBtn" type="button">서버에서 번역</button><button id="srvGet" type="button">서버 결과 받기</button></div>
 <div class="row"><button id="srvEpub" type="button" style="width:100%">EPUB → OneDrive로 보내기</button></div>
@@ -2203,6 +2207,30 @@ async function srvPoll() {
     if (rem.done >= rem.total) { srvWatch(false); log('서버 번역이 모두 끝났습니다.'); }
   } catch (e) {}
 }
+let frArmed = null;
+['frFind', 'frRepl'].forEach(id => $(id).addEventListener('input', () => { frArmed = null; $('frGo').textContent = '몇 군데인지 보기'; }));
+$('frGo').addEventListener('click', async () => {
+  if (!work || running) return;
+  const f = $('frFind').value, r = $('frRepl').value;
+  if (!f) { log('찾을 말을 적어 주세요.', true); return; }
+  let n = 0, paras = 0;
+  const count = fn => work.chapters.forEach(ch => Object.values(ch.chunks || {}).forEach(c => (c.ko || []).forEach((t, i) => { const k = t.split(f).length - 1; if (k) { n += k; paras++; if (fn) c.ko[i] = t.split(f).join(r); } })));
+  if (frArmed !== f + '\u0000' + r) {
+    count(null);
+    if (!n) { log(`"${f}"는 번역문에 없어요.`); return; }
+    frArmed = f + '\u0000' + r;
+    $('frGo').textContent = `${n}군데(${paras}문단)를 "${r}"로 바꾸기 — 한 번 더 누르세요`;
+    return;
+  }
+  count(true);
+  work.updated = Date.now();
+  await db.put(work);
+  ghLater(() => pushWork(work));
+  frArmed = null;
+  $('frGo').textContent = '몇 군데인지 보기';
+  renderProgress();
+  log(`"${f}" → "${r}": ${n}군데(${paras}문단)를 바꿨어요.`);
+});
 $('scanUn').addEventListener('click', async () => {
   if (!work || running) return;
   let n = 0, where = [];
