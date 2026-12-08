@@ -182,6 +182,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <p class="note">서버 번역은 GitHub에서 대신 번역해서 폰을 꺼도 됩니다. 시작하고 몇 분~몇 시간 뒤에 [서버 결과 받기]를 누르세요. (처음 한 번: GitHub 토큰에 Actions 읽기/쓰기 권한, 저장소에 GEMINI_API_KEY 비밀값 필요)</p>
 <div class="track"><div class="fill" id="fill"></div></div>
 <div class="stat"><span id="statL"></span><span id="statR"></span></div>
+<p class="meta" id="runStat" style="font-weight:600"></p>
 <p class="note">번역 중에는 화면을 켜 두세요. 중간에 멈춰도 다시 누르면 이어서 합니다.</p>
 <details>
 <summary style="cursor:pointer;font-weight:600;min-height:36px;margin-top:10px">번역 옵션 · 노트 · 이름표 · 작품 카드</summary>
@@ -1131,6 +1132,7 @@ function renderRedo() {
 function renderProgress() {
   if (!work) return;
   renderRedo();
+  try { updateRunStat(); } catch (e) {}
   let total = 0, done = 0;
   const list = $('chs');
   list.textContent = '';
@@ -2170,6 +2172,18 @@ $('srvBtn').addEventListener('click', async () => {
   const w = work;
   const from = Math.max(1, +$('from').value || 1), to = Math.min(w.chapters.length, +$('to').value || w.chapters.length);
   try {
+    // 이미 서버에서 돌고 있으면 또 누르지 않게 막는다 (10초 안에 한 번 더 누르면 그래도 시작)
+    const rr = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/runs?per_page=6`);
+    if (rr.ok) {
+      const act = ((await rr.json()).workflow_runs || []).filter(x => /^(in_progress|queued|waiting|pending|requested)$/.test(x.status));
+      if (act.length && !(srvAskAt && Date.now() - srvAskAt < 10000)) {
+        srvAskAt = Date.now();
+        log(`서버 번역이 이미 ${act.length}건 돌고 있어요. 새로 또 시작하면 앞의 것이 끝난 뒤 이어서 돌아요. 그래도 시작하려면 10초 안에 한 번 더 누르세요.`, true);
+        updateRunStat();
+        return;
+      }
+    }
+    srvAskAt = 0;
     log('작품과 번역 노트를 GitHub에 올리는 중…');
     w.updated = Date.now();
     await db.put(w);
@@ -2228,6 +2242,32 @@ async function srvPoll() {
     if (rem.done >= rem.total) { srvWatch(false); log('서버 번역이 모두 끝났습니다.'); }
   } catch (e) {}
 }
+/* ---------- 번역 상태 표시 (새로고침해도 진행 중인지 보이게) ---------- */
+const ago = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : `${Math.floor(m / 60)}시간 ${m % 60}분 전`; };
+let runStatBusy = false, srvAskAt = 0;
+async function updateRunStat() {
+  const el = $('runStat');
+  if (!el || !work || $('workCard').classList.contains('hidden') || runStatBusy) return;
+  const saved = work.updated ? `마지막 저장 ${ago(work.updated)}` : '';
+  if (running) { el.textContent = `📱 이 폰에서 번역 중입니다. ${saved}`; return; }
+  if (!ghOn()) { el.textContent = saved; return; }
+  runStatBusy = true;
+  try {
+    const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/runs?per_page=6`);
+    if (!r.ok) { el.textContent = saved; return; }
+    const runs = ((await r.json()).workflow_runs || []).filter(x => /^(in_progress|queued|waiting|pending|requested)$/.test(x.status));
+    if (runs.length) {
+      const t = Math.min(...runs.map(x => Date.parse(x.run_started_at || x.created_at)));
+      el.textContent = `☁️ 서버 번역 진행 중 (${ago(t)} 시작, ${runs.length}건). ${saved}`;
+      if (!srvTimer) srvWatch(true);
+    } else {
+      el.textContent = `⏸ 번역이 돌고 있지 않습니다. ${saved} · [번역 시작]을 누르면 이어서 합니다.`;
+    }
+  } catch (e) { el.textContent = saved; }
+  finally { runStatBusy = false; }
+}
+setInterval(() => { if (document.visibilityState === 'visible') updateRunStat(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateRunStat(); });
 let frArmed = null;
 ['frFind', 'frRepl'].forEach(id => $(id).addEventListener('input', () => { frArmed = null; $('frGo').textContent = '몇 군데인지 보기'; }));
 $('frGo').addEventListener('click', async () => {
