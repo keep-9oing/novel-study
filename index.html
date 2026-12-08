@@ -1398,15 +1398,27 @@ function chVocab(ch) {
   }
   return out;
 }
+// 표현("force one's hand")을 변형된 모양("forced his hand")까지 찾는 검색식
+function termRe(needle) {
+  const parts = needle.split(' ').map(w => {
+    if (/^(one's|someone's|somebody's)$/.test(w)) return "[\\w'’-]+";
+    if (/^(one|someone|somebody|something|oneself|sth|sb)$/.test(w)) return "[\\w'’-]+(?:\\s+[\\w'’-]+)?";
+    const e = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return w.length > 4 ? e.slice(0, Math.max(3, w.length - 2)) + "[\\w'’]*" : e;
+  });
+  try { return new RegExp("(?<![\\w'’])" + parts.join('\\s+'), 'i'); } catch (e) { return null; }
+}
 function markTerms(paras, vocab) {
-  // 각 표현의 첫 등장 위치에 밑줄
+  // 각 표현의 첫 등장 위치에 밑줄 (변형된 모양도 찾음)
   const hits = paras.map(() => []);
   vocab.forEach((v, vi) => {
     const needle = v.term.replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     if (!needle) return;
+    const re = termRe(needle);
     for (let i = 0; i < paras.length; i++) {
-      const at = paras[i].toLowerCase().indexOf(needle);
-      if (at >= 0 && !hits[i].some(h => at < h.e && at + needle.length > h.s)) { hits[i].push({ s: at, e: at + needle.length, vi }); return; }
+      let at = paras[i].toLowerCase().indexOf(needle), len = needle.length;
+      if (at < 0 && re) { const m = re.exec(paras[i]); if (m) { at = m.index; len = m[0].length; } }
+      if (at >= 0 && !hits[i].some(h => at < h.e && at + len > h.s)) { hits[i].push({ s: at, e: at + len, vi }); return; }
     }
   });
   return paras.map((p, i) => {
