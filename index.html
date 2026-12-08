@@ -105,7 +105,7 @@ ul.lib li:first-child{border-top:0}
 .rnext{margin:2em 0;width:100%}
 .rnav{display:flex;border-top:1px solid var(--ink)}
 .rnav button{flex:1;border-radius:0;border:0;border-right:1px solid var(--line);min-height:52px}
-.rpop{position:fixed;left:12px;right:12px;bottom:64px;max-height:55vh;overflow:auto;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:16px;z-index:30;max-width:40em;margin:0 auto}
+.rredo{position:fixed;left:0;right:0;bottom:0;z-index:31;background:var(--bg);border-top:2px solid var(--ink);padding:10px 12px;display:flex;flex-direction:column;gap:8px}.rrsel{font-size:14px;color:var(--mute);max-height:4.5em;overflow:auto}.rpop{position:fixed;left:12px;right:12px;bottom:64px;max-height:55vh;overflow:auto;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:16px;z-index:30;max-width:40em;margin:0 auto}
 .rpop p{margin:0 0 .5em}
 .rpop .dw{font-size:1.2em}
 .rpop .dph,.rpop .dm i{color:var(--mute)}
@@ -221,6 +221,11 @@ ul.lib li:first-child{border-top:0}
 <article id="rText" class="rtext"></article>
 <div class="rnav"><button id="rUp" type="button">▲ 이전 화면</button><button id="rDown" type="button">다음 화면 ▼</button></div>
 <div id="rPop" class="rpop hidden" role="status"></div>
+<div id="rRedo" class="rredo hidden">
+<div id="rrSel" class="rrsel"></div>
+<input id="rrNote" type="text" autocomplete="off" placeholder="어떻게 바꿀까? (비우면 더 자연스럽게)">
+<div class="row"><button id="rrGo" class="pri" type="button">이 문단 다시 번역</button><button id="rrX" type="button">닫기</button></div>
+</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -1645,6 +1650,7 @@ async function lookupKo(btn) {
   }
 }
 function closeReader() {
+  try { hideRedo(); } catch (e) {}
   savePos();
   flushProgress();
   $('reader').classList.add('hidden');
@@ -1717,9 +1723,75 @@ $('rMarks').addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if ($('reader').classList.contains('hidden')) return;
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.key !== 'Escape') return;
   if (e.key === 'PageDown' || e.key === 'ArrowRight') { e.preventDefault(); $('rDown').click(); }
   if (e.key === 'PageUp' || e.key === 'ArrowLeft') { e.preventDefault(); $('rUp').click(); }
   if (e.key === 'Escape') closeReader();
+});
+
+/* ---------- 선택한 부분 다시 번역 ---------- */
+let redoSel = null;   // { ci, i, text }
+const toast = m => { const e = $('rPop'); e.textContent = m; e.classList.remove('hidden'); setTimeout(() => e.classList.add('hidden'), 4500); };
+function hideRedo() { $('rRedo').classList.add('hidden'); redoSel = null; }
+document.addEventListener('selectionchange', () => {
+  if ($('reader').classList.contains('hidden') || running) return;
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return;   // 입력칸을 누르면 선택이 풀리니 여기서는 닫지 않는다
+  const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+  const rp = node && node.closest ? node.closest('#rText .rp') : null;
+  if (!rp) return;
+  const inKo = !!node.closest('.ko');
+  const text = clean(sel.toString());
+  if (!text) return;
+  redoSel = { ci: rCh, i: +rp.dataset.i, text: inKo ? text : '' };
+  $('rrSel').textContent = `${redoSel.i + 1}번째 문단${redoSel.text ? ` · 선택: "${redoSel.text.slice(0, 80)}"` : ''}`;
+  $('rRedo').classList.remove('hidden');
+});
+$('rrX').addEventListener('click', hideRedo);
+$('rrGo').addEventListener('click', async () => {
+  if (!redoSel || running) return;
+  const { ci, i, text } = redoSel, instr = clean($('rrNote').value);
+  const w = work, ch = w.chapters[ci], cs = csOf(ch), k = Math.floor(i / cs), idx = i - k * cs;
+  const chunk = ch.chunks[k];
+  if (!chunk || !chunk.ko || chunk.ko[idx] == null) { log('이 문단은 아직 번역 전이라 다시 번역할 수 없어요.', true); return; }
+  const P = await makePlan();
+  if (!P) return;
+  hideRedo();
+  $('rrNote').value = '';
+  await beginRun();
+  try {
+    const old = chunk.ko[idx];
+    const ctx = makeCtx(w, ci, k);
+    ctx.askSummary = false; ctx.unsum = '';
+    ctx.prev = [];
+    for (let j = Math.max(0, i - 2); j < i; j++) { const kk = Math.floor(j / cs), c = ch.chunks[kk]; if (c && c.ko && c.ko[j - kk * cs]) ctx.prev.push(c.ko[j - kk * cs]); }
+    ctx.note = (ctx.note ? ctx.note.trim() + '\n' : '') + `[이번 요청 — 최우선] 아래 문단 하나만 다시 번역해. 지금 번역은 "${old}" 이야. ` + (text ? `그중 "${text}" 부분을 ` : '이 번역을 ') + (instr ? `이렇게 고쳐: ${instr}` : '더 자연스럽고 정확하게 고쳐') + '. 지금 번역과 똑같이 내지 마. 다른 부분도 어색하면 자연스럽게 다듬어.';
+    planHome(P);
+    let r = null;
+    for (;;) {
+      const pl = P.plan[P.pi];
+      try { r = await translateChunk(pl, [ch.paras[i]], ctx, false, P.pi < P.plan.length - 1, P); break; }
+      catch (e) {
+        if ((e instanceof Quota || e instanceof NoModel || e instanceof BadKey) && P.pi < P.plan.length - 1) { planAdvance(P, e); continue; }
+        if (e instanceof Refused) { log(`${pl.label}가 이 문단을 거절했습니다: ${e.message}`, true); break; }
+        throw e;
+      }
+    }
+    if (r && r.ko && r.ko[0]) {
+      chunk.ko[idx] = r.ko[0];
+      w.updated = Date.now();
+      await db.put(w);
+      ghLater(() => pushWork(w));
+      refreshReader(w, ci);
+      log(`${ci + 1}챕터 ${i + 1}번째 문단을 다시 번역했어요.\n이전: ${old}\n지금: ${r.ko[0]}`);
+      toast('다시 번역했어요.');
+    } else toast('다시 번역하지 못했어요. 로그를 확인하세요.');
+  } catch (e) {
+    log(e instanceof Fatal ? e.message : `오류: ${e.message}`, true);
+    toast(e instanceof Fatal ? e.message : `오류: ${e.message}`);
+  } finally {
+    await endRun();
+  }
 });
 
 /* ---------- EPUB ---------- */
