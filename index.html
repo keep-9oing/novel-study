@@ -694,20 +694,29 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
       if (P) { const u = P.usage[step.label] = P.usage[step.label] || { tin: 0, tout: 0, n: 0 }; u.tin += rep.tin; u.tout += rep.tout; u.n++; }
       parsed = parseKo(rep.text, paras);
     } catch (e) {
-      // Gemini 차단은 가끔 우연이라 한 번 더, GPT·Claude 거절은 바로 다른 엔진으로
-      if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' ? 2 : 1)) throw new Refused(e.message);
-      // 문단 수가 계속 안 맞으면 반으로 나눠 따로 번역한다 (긴 묶음에서 모델이 문단을 쪼개거나 합칠 때)
-      if (paras.length > 4 && (/문단 수 불일치/.test(e.message) || ++nFmt >= 2)) {
+      // 반으로 나눠 따로 번역해서 합친다 (vocab 중복 제거). 차단 때문에 나눈 경우 막힌 조각은 자리표시자로 두고 위에서 다시 처리한다
+      const splitRun = async (why, byBlock) => {
         const half = Math.ceil(paras.length / 2);
-        log(`${paras.length}문단 묶음이 형식에 안 맞아 ${half}문단씩 나눠 다시 요청합니다: ${e.message}`, true);
-        const A = await translateChunk(step, paras.slice(0, half), ctx, withVocab, canFallback, P);
+        log(`${paras.length}문단 묶음이 ${why} ${half}문단씩 나눠 다시 요청합니다: ${e.message}`, true);
+        const part = async (ps, cx) => {
+          try { return await translateChunk(step, ps, cx, withVocab, canFallback, P); }
+          catch (e2) { if (byBlock && e2 instanceof Refused) return { ko: ps.map(() => '(번역되지 않음)'), vocab: [], names: [], card: '', summary: '' }; throw e2; }
+        };
+        const A = await part(paras.slice(0, half), ctx);
         if (!A) return null;
-        const B = await translateChunk(step, paras.slice(half), Object.assign({}, ctx, { prev: A.ko.slice(-2) }), withVocab, canFallback, P);
+        const B = await part(paras.slice(half), Object.assign({}, ctx, { prev: A.ko.slice(-2) }));
         if (!B) return null;
         const seen = new Set(), vocab = [];
         for (const v of [...A.vocab, ...B.vocab]) { const t = v.term.toLowerCase(); if (!seen.has(t)) { seen.add(t); vocab.push(v); } }
         return { ko: [...A.ko, ...B.ko], vocab, names: [...A.names, ...B.names], card: A.card || B.card, summary: B.summary || A.summary };
+      };
+      // Gemini 차단은 가끔 우연이라 한 번 더, GPT·Claude 거절은 바로. 그래도 막히면 반으로 나눠 걸리는 부분만 골라낸다
+      if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' ? 2 : 1)) {
+        if (paras.length > 1) return await splitRun('안전 검사에 걸려', true);
+        throw new Refused(e.message);
       }
+      // 문단 수가 계속 안 맞으면 반으로 나눠 따로 번역한다 (긴 묶음에서 모델이 문단을 쪼개거나 합칠 때)
+      if (paras.length > 4 && (/문단 수 불일치/.test(e.message) || ++nFmt >= 2)) return await splitRun('형식에 안 맞아', false);
       log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
       await sleep(3000);
     }
