@@ -75,6 +75,8 @@ ul.lib li:first-child{border-top:0}
 .hidden{display:none!important}
 /* 읽기 모드: 전자잉크/폰 공용, 애니메이션 없음 */
 .reader{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
+.reader.nomenu .rbar,.reader.nomenu .rnav,.reader.nomenu .rmarks{display:none!important}
+#rShow{position:fixed;top:6px;right:8px;z-index:25;opacity:.45;min-height:34px;padding:2px 10px}
 .rbar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--ink);flex-wrap:wrap}
 .rbar select{flex:1 1 140px;font-size:15px;font-family:inherit;min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:4px 8px}
 .rmarks{border-bottom:1px solid var(--line);padding:8px 16px;max-height:40vh;overflow:auto;font-size:15px}
@@ -225,7 +227,9 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <button class="sm" id="rSmall" type="button" aria-label="글자 작게">가-</button>
 <button class="sm" id="rBig" type="button" aria-label="글자 크게">가+</button>
 <button class="sm" id="rMarkBtn" type="button">책갈피</button>
+<button class="sm" id="rHide" type="button">메뉴 숨기기</button>
 </div>
+<button id="rShow" class="sm hidden" type="button" aria-label="메뉴 보이기">☰</button>
 <div id="rMarks" class="rmarks hidden"></div>
 <article id="rText" class="rtext"></article>
 <div class="rnav"><button id="rUp" type="button">▲ 이전 화면</button><button id="rDown" type="button">다음 화면 ▼</button></div>
@@ -1430,6 +1434,9 @@ function markTerms(paras, vocab) {
 }
 function applyReaderPrefs() {
   const box = $('rText');
+  const nm = store.get('read-nomenu', '0') === '1';
+  $('reader').classList.toggle('nomenu', nm);
+  $('rShow').classList.toggle('hidden', !nm);
   box.className = 'rtext m-' + rMode;
   box.style.setProperty('--rs', rSize + 'px');
   $('rMode').textContent = (MODES.find(m => m[0] === rMode) || MODES[0])[1];
@@ -1724,6 +1731,8 @@ $('rMode').addEventListener('click', () => {
   store.set('read-mode', rMode);
   applyReaderPrefs();
 });
+$('rHide').addEventListener('click', () => { store.set('read-nomenu', '1'); applyReaderPrefs(); });
+$('rShow').addEventListener('click', () => { store.set('read-nomenu', '0'); applyReaderPrefs(); });
 $('rSmall').addEventListener('click', () => { rSize = Math.max(14, rSize - 1); store.set('read-size', rSize); applyReaderPrefs(); });
 $('rBig').addEventListener('click', () => { rSize = Math.min(30, rSize + 1); store.set('read-size', rSize); applyReaderPrefs(); });
 $('rUp').addEventListener('click', () => { const b = $('rText'); b.scrollTop -= b.clientHeight * 0.9; });
