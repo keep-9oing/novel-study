@@ -165,6 +165,7 @@ ul.lib li:first-child{border-top:0}
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
 <div class="row"><button id="scanUn" type="button">원문 남은 곳 찾아 되돌리기</button></div>
+<div id="redoBox" class="hidden" style="margin:.4em 0;padding:.5em .7em;border:1px solid var(--mute);border-radius:6px"></div>
 <div class="row"><button id="srvBtn" type="button">서버에서 번역</button><button id="srvGet" type="button">서버 결과 받기</button></div>
 <div class="row"><button id="srvEpub" type="button" style="width:100%">EPUB → OneDrive로 보내기</button></div>
 <p class="note">서버 번역은 GitHub에서 대신 번역해서 폰을 꺼도 됩니다. 시작하고 몇 분~몇 시간 뒤에 [서버 결과 받기]를 누르세요. (처음 한 번: GitHub 토큰에 Actions 읽기/쓰기 권한, 저장소에 GEMINI_API_KEY 비밀값 필요)</p>
@@ -1064,8 +1065,54 @@ function showWork() {
   window.scrollTo(0, $('workCard').offsetTop - 8);
 }
 function closeWork() { work = null; $('workCard').classList.add('hidden'); }
+function renderRedo() {
+  const box = $('redoBox');
+  if (!box) return;
+  box.textContent = '';
+  const items = [];
+  if (work) work.chapters.forEach((ch, ci) => {
+    const cs = csOf(ch);
+    for (const k of Object.keys(ch.chunks || {})) {
+      const c = ch.chunks[k], base = (+k) * cs;
+      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t)).length;
+      if (bad) items.push({ ci, k, base, len: (c.ko || []).length, bad });
+    }
+  });
+  box.classList.toggle('hidden', !items.length);
+  if (!items.length) return;
+  const h = document.createElement('div');
+  h.style.fontWeight = '600';
+  h.textContent = `다시 번역할 부분 ${items.length}곳 (원문이 남았거나 번역이 안 됨)`;
+  box.appendChild(h);
+  for (const it of items.slice(0, 30)) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.alignItems = 'center';
+    const t = document.createElement('span');
+    t.style.flex = '1';
+    t.textContent = `${it.ci + 1}챕터 ${it.base + 1}~${it.base + it.len}문단 (${it.bad}문단)`;
+    const b = document.createElement('button');
+    b.className = 'sm';
+    b.type = 'button';
+    b.textContent = '다시 번역';
+    b.addEventListener('click', async () => {
+      if (running) return;
+      delete work.chapters[it.ci].chunks[it.k];
+      work.updated = Date.now();
+      await db.put(work);
+      ghLater(() => pushWork(work));
+      $('from').value = $('to').value = it.ci + 1;
+      renderProgress();
+      run();
+    });
+    row.append(t, b);
+    box.appendChild(row);
+  }
+  if (items.length > 30) { const m = document.createElement('div'); m.textContent = `…외 ${items.length - 30}곳`; box.appendChild(m); }
+}
 function renderProgress() {
   if (!work) return;
+  renderRedo();
   let total = 0, done = 0;
   const list = $('chs');
   list.textContent = '';
