@@ -224,7 +224,7 @@ ul.lib li:first-child{border-top:0}
 <div id="rRedo" class="rredo hidden">
 <div id="rrSel" class="rrsel"></div>
 <input id="rrNote" type="text" autocomplete="off" placeholder="어떻게 바꿀까? (비우면 더 자연스럽게)">
-<div class="row"><button id="rrGo" class="pri" type="button">이 문단 다시 번역</button><button id="rrX" type="button">닫기</button></div>
+<div class="row"><button id="rrGo" class="pri" type="button">이 문단 다시 번역</button><button id="rrUndo" type="button" class="hidden">이전 번역으로 되돌리기</button><button id="rrX" type="button">닫기</button></div>
 </div>
 </div>
 
@@ -1745,7 +1745,24 @@ document.addEventListener('selectionchange', () => {
   if (!text) return;
   redoSel = { ci: rCh, i: +rp.dataset.i, text: inKo ? text : '' };
   $('rrSel').textContent = `${redoSel.i + 1}번째 문단${redoSel.text ? ` · 선택: "${redoSel.text.slice(0, 80)}"` : ''}`;
+  { const ch = work.chapters[rCh], cs = csOf(ch), k = Math.floor(redoSel.i / cs), c = ch.chunks[k];
+    $('rrUndo').classList.toggle('hidden', !(c && c.hist && c.hist[redoSel.i - k * cs] && c.hist[redoSel.i - k * cs].length)); }
   $('rRedo').classList.remove('hidden');
+});
+$('rrUndo').addEventListener('click', async () => {
+  if (!redoSel || running) return;
+  const w = work, ch = w.chapters[redoSel.ci], cs = csOf(ch), k = Math.floor(redoSel.i / cs), idx = redoSel.i - k * cs, c = ch.chunks[k];
+  const h = c && c.hist && c.hist[idx];
+  if (!h || !h.length) return;
+  c.ko[idx] = h.pop();
+  if (!h.length) delete c.hist[idx];
+  w.updated = Date.now();
+  await db.put(w);
+  ghLater(() => pushWork(w));
+  const ci = redoSel.ci;
+  hideRedo();
+  refreshReader(w, ci);
+  toast('이전 번역으로 되돌렸어요.');
 });
 $('rrX').addEventListener('click', hideRedo);
 $('rrGo').addEventListener('click', async () => {
@@ -1778,6 +1795,7 @@ $('rrGo').addEventListener('click', async () => {
       }
     }
     if (r && r.ko && r.ko[0]) {
+      (chunk.hist = chunk.hist || {})[idx] = [...(chunk.hist[idx] || []), old].slice(-3);
       chunk.ko[idx] = r.ko[0];
       w.updated = Date.now();
       await db.put(w);
