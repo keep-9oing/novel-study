@@ -1532,7 +1532,8 @@ function wordAt(x, y) {
   let a = 0, b = full.length, m;
   while ((m = re.exec(full))) { const end = m.index + m[0].length; if (end <= at) a = end; else { b = end; break; } }
   const seg = full.slice(a, b);
-  return { word, sentence: full.slice(a, b).trim().slice(0, 500) };
+  const rpEl = host.closest('.rp');
+  return { word, sentence: full.slice(a, b).trim().slice(0, 500), para: rpEl ? +rpEl.dataset.i : null };
 }
 
 const baseForm = w => w.replace(/[’']s$/i, '').replace(/’/g, "'").toLowerCase();
@@ -1623,10 +1624,10 @@ const koHtml = o => `<p class="dko"><b>${esc(o.ko || '')}</b>${o.pos ? ` <small>
 let rWord = null;
 async function showWord(hit) {
   const w = baseForm(hit.word);
-  rWord = { w, sentence: hit.sentence };
+  rWord = { w, sentence: hit.sentence, para: hit.para };
   const cached = koCache()[koKey(w, hit.sentence)];
   const tok = showPop(`<p class="dw"><b lang="en">${esc(hit.word)}</b></p><div id="dEn" class="dm">사전 찾는 중…</div><div id="dKo">${cached ? koHtml(cached) : ''}</div>`,
-    `${cached ? '' : '<button class="sm" type="button" data-ko="1">한국어 뜻</button>'}<a class="dlink" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(w)}" target="_blank" rel="noopener">네이버 사전</a>`);
+    `${cached ? '' : '<button class="sm" type="button" data-ko="1">한국어 뜻</button>'}${hit.para != null ? '<button class="sm" type="button" data-redo="1">이 문단 다시 번역</button>' : ''}<a class="dlink" href="https://en.dict.naver.com/#/search?query=${encodeURIComponent(w)}" target="_blank" rel="noopener">네이버 사전</a>`);
   const d = await dictEn(w);
   if (tok !== rPopTok) return;
   $('dEn').innerHTML = d ? enHtml(d, w) : '<span class="dnone">영어 사전에 없거나 연결이 안 됩니다.</span>';
@@ -1710,6 +1711,7 @@ $('rPop').addEventListener('click', e => {
   const t = e.target;
   if (t.closest('a')) return;
   if (t.closest('[data-ko]')) { lookupKo(t.closest('[data-ko]')); return; }
+  if (t.closest('[data-redo]')) { if (rWord && rWord.para != null) { const pi = rWord.para; hidePop(); openRedo(rCh, pi, ''); } return; }
   if (t.closest('[data-close]') || !t.closest('button')) hidePop();
 });
 $('rMarkBtn').addEventListener('click', () => { const b = $('rMarks'); b.classList.toggle('hidden'); if (!b.classList.contains('hidden')) renderMarks(); });
@@ -1733,6 +1735,13 @@ document.addEventListener('keydown', e => {
 let redoSel = null;   // { ci, i, text }
 const toast = m => { const e = $('rPop'); e.textContent = m; e.classList.remove('hidden'); setTimeout(() => e.classList.add('hidden'), 4500); };
 function hideRedo() { $('rRedo').classList.add('hidden'); redoSel = null; }
+function openRedo(ci, i, text) {
+  redoSel = { ci, i, text };
+  $('rrSel').textContent = `${i + 1}번째 문단${text ? ` · 선택: "${text.slice(0, 80)}"` : ''}`;
+  const ch = work.chapters[ci], cs = csOf(ch), k = Math.floor(i / cs), c = ch.chunks[k];
+  $('rrUndo').classList.toggle('hidden', !(c && c.hist && c.hist[i - k * cs] && c.hist[i - k * cs].length));
+  $('rRedo').classList.remove('hidden');
+}
 document.addEventListener('selectionchange', () => {
   if ($('reader').classList.contains('hidden') || running) return;
   const sel = window.getSelection();
@@ -1743,11 +1752,7 @@ document.addEventListener('selectionchange', () => {
   const inKo = !!node.closest('.ko');
   const text = clean(sel.toString());
   if (!text) return;
-  redoSel = { ci: rCh, i: +rp.dataset.i, text: inKo ? text : '' };
-  $('rrSel').textContent = `${redoSel.i + 1}번째 문단${redoSel.text ? ` · 선택: "${redoSel.text.slice(0, 80)}"` : ''}`;
-  { const ch = work.chapters[rCh], cs = csOf(ch), k = Math.floor(redoSel.i / cs), c = ch.chunks[k];
-    $('rrUndo').classList.toggle('hidden', !(c && c.hist && c.hist[redoSel.i - k * cs] && c.hist[redoSel.i - k * cs].length)); }
-  $('rRedo').classList.remove('hidden');
+  openRedo(rCh, +rp.dataset.i, inKo ? text : '');
 });
 $('rrUndo').addEventListener('click', async () => {
   if (!redoSel || running) return;
