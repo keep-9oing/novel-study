@@ -87,6 +87,9 @@ ul.lib li:first-child{border-top:0}
 .rp .ko{margin:.35em 0 0;padding-left:.6em;border-left:2px solid var(--mute);font-size:.86em;line-height:1.6;color:var(--mute);font-family:system-ui,"Noto Sans KR",sans-serif}
 .m-tap .rp .ko,.m-en .rp .ko,.m-tap .rn .ko,.m-en .rn .ko{display:none}
 .m-tap .rp.show .ko,.m-tap .rn.show .ko{display:block}
+.m-tap .rhead .wko,.m-en .rhead .wko{display:none}
+.m-tap .rhead .wsum.show .wko{display:block}
+.m-tap .rhead .wsum,.m-all .rhead .wsum{cursor:pointer}
 /* 번역만: 한국어를 본문처럼, 영어·표현 노트는 숨김 (번역 없는 문단은 영어 그대로) */
 .m-ko .hasko>.en,.m-ko .rvocab{display:none}
 .m-ko .rp .ko,.m-ko .rn .ko{margin:0;padding:0;border:0;font-size:1em;line-height:1.8;color:var(--ink);font-family:"Noto Serif KR","Nanum Myeongjo",serif}
@@ -1739,7 +1742,7 @@ $('rText').addEventListener('click', e => {
   }
   if (!$('rPop').classList.contains('hidden')) { hidePop(); return; }
   if (e.target.closest('[data-next]')) { renderChapter(rCh + 1, 0); return; }
-  const p = e.target.closest('.rp, .rn');
+  const p = e.target.closest('.rp, .rn, .rhead .wsum');
   if (p && rMode === 'tap') { p.classList.toggle('show'); return; }
   const hit = wordAt(e.clientX, e.clientY);
   if (hit) showWord(hit);
