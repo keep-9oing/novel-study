@@ -155,6 +155,7 @@ ul.lib li:first-child{border-top:0}
 <p class="meta" id="wMeta"></p>
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
+<div class="row"><button id="scanUn" type="button">원문 남은 곳 찾아 되돌리기</button></div>
 <div class="row"><button id="srvBtn" type="button">서버에서 번역</button><button id="srvGet" type="button">서버 결과 받기</button></div>
 <div class="row"><button id="srvEpub" type="button" style="width:100%">EPUB → OneDrive로 보내기</button></div>
 <p class="note">서버 번역은 GitHub에서 대신 번역해서 폰을 꺼도 됩니다. 시작하고 몇 분~몇 시간 뒤에 [서버 결과 받기]를 누르세요. (처음 한 번: GitHub 토큰에 Actions 읽기/쓰기 권한, 저장소에 GEMINI_API_KEY 비밀값 필요)</p>
@@ -552,6 +553,16 @@ function grabJson(raw, key) {
   }
   return undefined;
 }
+// 번역이 안 되고 원문(또는 거의 원문)이 그대로 돌아온 문단인지
+function isUntrans(src, ko) {
+  const s = String(src || ''), k = String(ko || '').trim();
+  if (k === '(번역되지 않음)') return true;
+  if ((s.match(/[A-Za-z\u00C0-\u024F\u3040-\u30ff\u4e00-\u9fff]/g) || []).length < 4) return false;   // *** 같은 구분선, 짧은 감탄사
+  if (k === s.trim()) return true;
+  if (!/[\uAC00-\uD7A3]/.test(k)) return true;
+  const han = (k.match(/[\u4e00-\u9fff]/g) || []).length;
+  return han >= 6 && han > k.replace(/\s/g, '').length * 0.4;
+}
 function parseKo(raw, paras) {
   raw = String(raw || '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
   let obj;
@@ -649,7 +660,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
   const req = buildRequest(step, buildPrompt(paras, ctx, withVocab));
   for (let a = 1; a <= MAX_TRY; a++) {
     if (stopReq) return null;
-    let res;
+    let res, parsed = null;
     try {
       res = await fetch(req.url, req.init);
     } catch (e) {
@@ -679,7 +690,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
     try {
       const rep = replyOf(step, await res.json());
       if (P) { const u = P.usage[step.label] = P.usage[step.label] || { tin: 0, tout: 0, n: 0 }; u.tin += rep.tin; u.tout += rep.tout; u.n++; }
-      return parseKo(rep.text, paras);
+      parsed = parseKo(rep.text, paras);
     } catch (e) {
       // Gemini 차단은 가끔 우연이라 한 번 더, GPT·Claude 거절은 바로 다른 엔진으로
       if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' ? 2 : 1)) throw new Refused(e.message);
@@ -698,6 +709,20 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
       log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
       await sleep(3000);
     }
+    if (!parsed) continue;
+    if (ctx._redo) return parsed;
+    // 원문이 그대로 돌아온 문단은 그 문단만 한 번 더 요청하고, 그래도 안 되면 다른 엔진에 넘긴다
+    let bad = parsed.ko.map((k, i) => isUntrans(paras[i], k) ? i : -1).filter(i => i >= 0);
+    if (bad.length) {
+      log(`번역 안 되고 원문으로 온 문단 ${bad.length}개 → 그 문단만 다시 요청합니다`, true);
+      try {
+        const R = await translateChunk(step, bad.map(i => paras[i]), Object.assign({}, ctx, { _redo: true, askSummary: false, prev: [] }), false, canFallback, P);
+        if (R) bad.forEach((i, j) => { parsed.ko[i] = R.ko[j]; });
+      } catch (e) { if (!(e instanceof Refused)) throw e; }
+      bad = bad.filter(i => isUntrans(paras[i], parsed.ko[i]));
+      if (bad.length) throw new Refused(`번역되지 않고 원문으로 돌아온 문단 ${bad.length}개`);
+    }
+    return parsed;
   }
   throw new Fatal('같은 부분에서 계속 실패했습니다. 잠시 후 다시 시도하세요.');
 }
@@ -1796,6 +1821,23 @@ async function srvPoll() {
     if (rem.done >= rem.total) { srvWatch(false); log('서버 번역이 모두 끝났습니다.'); }
   } catch (e) {}
 }
+$('scanUn').addEventListener('click', async () => {
+  if (!work || running) return;
+  let n = 0, where = [];
+  work.chapters.forEach((ch, ci) => {
+    const cs = csOf(ch);
+    for (const k of Object.keys(ch.chunks || {})) {
+      const c = ch.chunks[k], base = (+k) * cs;
+      if ((c.ko || []).some((t, i) => isUntrans(ch.paras[base + i], t))) { delete ch.chunks[k]; n++; where.push(`${ci + 1}챕터 ${base + 1}~${base + c.ko.length}문단`); }
+    }
+  });
+  if (!n) { log('원문이 그대로 남은 곳이 없어요.'); return; }
+  work.updated = Date.now();
+  await db.put(work);
+  ghLater(() => pushWork(work));
+  renderProgress();
+  log(`원문이 남은 ${n}곳을 번역 전 상태로 되돌렸어요: ${where.slice(0, 8).join(', ')}${where.length > 8 ? ' …' : ''}. [번역 시작]을 누르면 그 부분만 다시 번역해요.`);
+});
 $('start').addEventListener('click', () => { if (work && !running) run(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
