@@ -2214,7 +2214,14 @@ $('frGo').addEventListener('click', async () => {
   const f = $('frFind').value, r = $('frRepl').value;
   if (!f) { log('찾을 말을 적어 주세요.', true); return; }
   let n = 0, paras = 0;
-  const count = fn => work.chapters.forEach(ch => Object.values(ch.chunks || {}).forEach(c => (c.ko || []).forEach((t, i) => { const k = t.split(f).length - 1; if (k) { n += k; paras++; if (fn) c.ko[i] = t.split(f).join(r); } })));
+  const hit = (t, set) => { const k = t.split(f).length - 1; if (k) { n += k; paras++; if (set) set(t.split(f).join(r)); } };
+  const count = fn => {
+    work.chapters.forEach(ch => {
+      Object.values(ch.chunks || {}).forEach(c => (c.ko || []).forEach((t, i) => hit(t, fn && (v => { c.ko[i] = v; }))));
+      for (const o of [ch.notesKo]) if (o) for (const key of Object.keys(o)) if (typeof o[key] === 'string') hit(o[key], fn && (v => { o[key] = v; }));
+    });
+    if (work.infoKo) for (const key of Object.keys(work.infoKo)) if (typeof work.infoKo[key] === 'string') hit(work.infoKo[key], fn && (v => { work.infoKo[key] = v; }));
+  };
   if (frArmed !== f + '\u0000' + r) {
     count(null);
     if (!n) { log(`"${f}"는 번역문에 없어요.`); return; }
