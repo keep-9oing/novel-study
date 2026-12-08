@@ -190,6 +190,7 @@ ul.lib li:first-child{border-top:0}
 <label for="ao3">AO3 작품 링크</label>
 <div class="row"><input id="ao3" type="text" inputmode="url" autocomplete="off" placeholder="https://archiveofourown.org/works/12345"><button class="sm" id="ao3Go" type="button">HTML 받기</button></div>
 <label style="display:flex;gap:.5em;align-items:center;margin:.4em 0"><input id="serMerge" type="checkbox" style="width:auto"> 고른 파일들을 한 권(시리즈)으로 합치기 — "Part N of 시리즈명" 순서로 이어 붙여요</label>
+<select id="appendTo" style="width:100%;margin:.3em 0"><option value="">기존 책에 이어 붙이기: 안 함 (새 책으로 추가)</option></select>
 <input id="serTitle" type="text" autocomplete="off" placeholder="시리즈 제목 (비우면 파일 속 시리즈명, 없으면 첫 작품 제목)" style="display:none">
 <label class="file">받은 HTML 파일 선택 (여러 개 가능)<input id="file" type="file" multiple accept=".html,.htm,.txt,text/html,text/plain"></label>
 <p class="msg" id="msg"></p>
@@ -962,6 +963,10 @@ async function renderLibrary() {
     else map.set(e.id, Object.assign({}, e, { remote: true }));
   }
   const items = [...map.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  { const sel = $('appendTo'), cur = sel.value;
+    sel.length = 1;
+    for (const w of local.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0))) sel.add(new Option(`이어 붙이기 → ${w.title} (${w.chapters.length}챕터)`, w.id));
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''; }
   $('libEmpty').classList.toggle('hidden', items.length > 0);
   const ul = $('lib');
   ul.textContent = '';
@@ -1571,6 +1576,29 @@ $('ao3Go').addEventListener('click', () => {
   a.click();
   a.remove();
 });
+async function appendToWork(files, id) {
+  const w = await getWork(id);
+  if (!w) return { err: '이어 붙일 책을 찾지 못했어요.' };
+  const items = [];
+  for (const f of files) {
+    const text = await f.text();
+    const m = text.match(/Part\s*(?:<[^>]+>\s*)?(\d+)\s*(?:<\/[^>]+>\s*)?of\b/i);
+    items.push({ f, part: m ? +m[1] : null, pw: parseWork(f.name, text) });
+  }
+  const byPart = items.every(x => x.part != null);
+  items.sort((a, b) => byPart ? a.part - b.part : a.f.name.localeCompare(b.f.name, undefined, { numeric: true }));
+  const sig = c => c.paras.slice(0, 3).join('|');
+  const have = new Set(w.chapters.map(sig));
+  let added = 0, skipped = 0;
+  for (const { pw } of items) for (const c of pw.chapters) {
+    if (have.has(sig(c))) { skipped++; continue; }
+    have.add(sig(c));
+    w.chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(pw.title) ? `${pw.title} · ${c.title}` : c.title, chunks: {} }));
+    added++;
+  }
+  if (added) { w.updated = Date.now(); await db.put(w); ghLater(() => pushWork(w)); }
+  return { w, added, skipped };
+}
 async function addSeries(files, title) {
   let items = [];
   for (const f of files) {
@@ -1629,6 +1657,13 @@ $('file').addEventListener('change', async () => {
   let last = null;
   const added = [], bad = [];
   try {
+    if ($('appendTo').value) {
+      const r = await appendToWork(files, $('appendTo').value);
+      if (r.err) { log(r.err, true); return; }
+      renderLibrary(); work = r.w; showWork();
+      log(r.added ? `"${r.w.title}"에 ${r.added}챕터를 이어 붙였어요${r.skipped ? ` (이미 있던 ${r.skipped}챕터는 건너뜀)` : ''}. 전체 ${r.w.chapters.length}챕터. [번역 시작]을 누르면 새 챕터만 번역해요.` : '새로 붙일 챕터가 없어요. 이미 다 들어 있는 파일이에요.');
+      return;
+    }
     if ($('serMerge').checked && files.length > 1) {
       const r = await addSeries(files, clean($('serTitle').value));
       if (!r.w) { log('본문을 찾지 못했어요.', true); return; }
