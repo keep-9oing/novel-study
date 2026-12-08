@@ -115,7 +115,7 @@ ul.lib li:first-child{border-top:0}
 .dlink{color:var(--acc);font-weight:600;padding:8px 4px}
 .rtext .en{-webkit-touch-callout:none}
 .rtext{-webkit-tap-highlight-color:transparent}
-::highlight(dictword){background:var(--acc);color:var(--accink)}
+mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;padding:0 2px}
 .rtext .en.pressing{-webkit-user-select:none;user-select:none}
 </style>
 </head>
@@ -1521,7 +1521,20 @@ function showPop(html, btns) {
   pop.classList.remove('hidden');
   return ++rPopTok;
 }
-function markWord(rg) { try { if (window.CSS && CSS.highlights) { CSS.highlights.delete('dictword'); if (rg) CSS.highlights.set('dictword', new Highlight(rg)); } } catch (e) {} }
+let dictMark = null;
+function markWord(rg) {
+  try {
+    if (dictMark && dictMark.parentNode) { const par = dictMark.parentNode; while (dictMark.firstChild) par.insertBefore(dictMark.firstChild, dictMark); par.removeChild(dictMark); par.normalize(); }
+  } catch (e) {}
+  dictMark = null;
+  if (!rg) return;
+  try {
+    const m = document.createElement('mark');
+    m.className = 'dictmark';
+    rg.surroundContents(m);
+    dictMark = m;
+  } catch (e) {}
+}
 function hidePop() { markWord(null); rPopTok++; $('rPop').classList.add('hidden'); }
 // 탭한 자리의 영어 단어와 그 문장
 function caretAt(x, y) {
