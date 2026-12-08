@@ -1139,6 +1139,25 @@ function renderProgress() {
       a.title = [...new Set(alt.map(x => x.model))].join(', ');
       li.append(t, a, p);
     } else li.append(t, p);
+    // 번역이 시작도 안 된 챕터끼리는 순서를 바꿀 수 있다
+    const mv = (dir, label) => {
+      const j = i + dir, o = work.chapters[j];
+      if (d || !o || chDone(o) || running) return null;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'sm'; b.textContent = label; b.style.cssText = 'flex:none;min-height:32px;padding:2px 10px';
+      b.addEventListener('click', async e => {
+        e.stopPropagation();
+        [work.chapters[i], work.chapters[j]] = [work.chapters[j], work.chapters[i]];
+        work.updated = Date.now();
+        await db.put(work);
+        ghLater(() => pushWork(work));
+        renderProgress();
+      });
+      return b;
+    };
+    const up = mv(-1, '▲'), dn = mv(1, '▼');
+    if (up) li.appendChild(up);
+    if (dn) li.appendChild(dn);
     list.appendChild(li);
   });
   $('fill').style.width = (total ? done / total * 100 : 0) + '%';
