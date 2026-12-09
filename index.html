@@ -1999,7 +1999,7 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 <spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
 </package>`);
   const data = await zip.generateAsync({ type, mimeType: 'application/epub+zip', compression: 'DEFLATE' });
-  const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '_study' : '_en') + '.epub';
+  const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
   return { data, name };
 }
 async function buildEpub() {
