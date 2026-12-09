@@ -67,6 +67,14 @@ ul.chs .tag{flex:none;margin-left:auto;font-size:12px;color:var(--mute);border:1
 .libstat{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px;line-height:1.5}
 .libstat.on{border-color:var(--good);background:var(--livebg)}
 .libstat b{font-weight:700}
+.libstat .r1{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute)}
+.libstat .r1 b{color:var(--good)}
+.libstat .r2{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:3px}
+.libstat .tt{font-weight:700;font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.libstat .pc{flex:none;font-weight:700;color:var(--good)}
+.libstat .pc small{font-weight:400;color:var(--mute);font-size:12px}
+.libstat .bar{height:6px;border-radius:3px;background:var(--line);margin-top:7px;overflow:hidden}
+.libstat .bar i{display:block;height:100%;background:var(--good);border-radius:3px}
 ul.lib{list-style:none;padding:0;margin:0}
 ul.lib li{padding:12px 0;border-top:1px solid var(--line)}
 ul.lib li:first-child{border-top:0}
@@ -2272,6 +2280,9 @@ async function srvPoll() {
 }
 /* ---------- 서재 맨 위 번역 현황 (지금 뭐가 도는지, 대기열이 몇 개인지) ---------- */
 let libSrv = { at: 0, runs: [] }, libStatBusy = false;
+const libHtml = (a) => `<div class="r1"><span>${a.icon} <b>${a.label}</b>${a.since ? ' · ' + a.since : ''}</span><span>${a.right}</span></div>
+<div class="r2"><span class="tt">${esc(a.title)}</span><span class="pc">${a.pct}% <small>${a.done}/${a.total}</small></span></div>
+<div class="bar"><i style="width:${a.pct}%"></i></div>`;
 function markLive(ids) { document.querySelectorAll('ul.lib li').forEach(li => li.classList.toggle('live', ids.includes(li.dataset.id))); }
 async function updateLibStat(force) {
   const el = $('libStat');
@@ -2284,7 +2295,7 @@ async function updateLibStat(force) {
       const cur = entryOf(work);
       pend = pend.filter(e => e.id !== work.id);
       el.className = 'libstat on'; markLive([cur.id]);
-      el.innerHTML = `📱 <b>이 폰에서 번역 중</b>: ${esc(cur.title)} · ${pctOf(cur)}% (${cur.done}/${cur.total}묶음)<br>대기 중인 작품 ${pend.length}개${pend.length ? ' — ' + esc(pend.slice(0, 4).map(e => e.title).join(', ')) + (pend.length > 4 ? ' …' : '') : ''}`;
+      el.innerHTML = libHtml({ icon: '📱', label: '이 폰에서 번역 중', right: `대기 ${pend.length}개`, title: cur.title, pct: pctOf(cur), done: cur.done, total: cur.total });
       return;
     }
     if (!ghOn()) { markLive([]); el.className = 'libstat'; el.textContent = `번역 중인 작업 없음 · 남은 작품 ${pend.length}개`; return; }
@@ -2306,11 +2317,12 @@ async function updateLibStat(force) {
     const byPre = k => pend.find(e => e.id.startsWith(k));
     const left = ids.map(byPre).filter(Boolean);
     const t = going[0] ? ` (${ago(Date.parse(going[0].run_started_at || going[0].created_at))} 시작)` : '';
+    const since = going[0] ? ago(Date.parse(going[0].run_started_at || going[0].created_at)).replace(/ 전$/, '').replace(/^방금$/, '방금 시작') + (/^방금/.test(ago(Date.parse(going[0].run_started_at || going[0].created_at))) ? '' : '째') : '';
     el.className = 'libstat on';
     if (left.length) {
       const cur = left[0], rest = left.slice(1);
       markLive([cur.id]);
-      el.innerHTML = `☁️ <b>서버 번역 중</b>${t}: ${esc(cur.title)} · ${pctOf(cur)}% (${cur.done}/${cur.total}묶음)<br>대기열 ${rest.length}개${rest.length ? ' — ' + esc(rest.slice(0, 4).map(e => e.title).join(' → ')) + (rest.length > 4 ? ' …' : '') : ''}${waiting ? ` · 예약된 실행 ${waiting}건` : ''}`;
+      el.innerHTML = libHtml({ icon: '☁️', label: '서버 번역 중', since: since, right: `대기열 ${rest.length}개${waiting ? ` · 예약 ${waiting}건` : ''}`, title: cur.title, pct: pctOf(cur), done: cur.done, total: cur.total });
     } else {
       markLive([]);
       el.innerHTML = `☁️ <b>서버 번역 중</b>${t} · 실행 ${runs.length}건${waiting ? ` (대기 ${waiting}건)` : ''}<br>남은 작품 ${pend.length}개`;
