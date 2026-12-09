@@ -211,6 +211,8 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <label class="chk"><input id="optVocab" type="checkbox" checked> 영어 표현 노트 만들기</label>
 <label for="wNote">번역 노트 (최우선 적용. 예: 토니는 피터에게 반말, 피터는 존댓말)</label>
 <textarea id="wNote" rows="3" placeholder="이 작품에서 꼭 지킬 것을 자유롭게 적으세요"></textarea>
+<label for="gGloss">공용 이름표 (모든 작품에 적용. 영어 = 한국어. 작품 이름표에 같은 영어가 있으면 작품 쪽이 우선)</label>
+<textarea id="gGloss" placeholder="Pepper = 페퍼"></textarea>
 <label for="gloss">이름표 (한 줄에 하나: 영어 = 한국어. 번역하면서 자동으로 늘어나고, 고치면 이미 번역된 글의 옛 표기도 자동으로 바뀝니다)</label>
 <textarea id="gloss" placeholder="Arthur = 아서&#10;Silver Ward = 실버 워드"></textarea>
 <div class="row" style="margin-top:6px"><button id="glossUndo" type="button" class="sm hidden">방금 자동으로 바꾼 번역문 되돌리기</button></div>
@@ -470,6 +472,12 @@ function parseGloss(txt) {
   }
   return g;
 }
+// 공용 이름표 + 작품 이름표 합치기: 같은 영어 키는 작품 이름표가 이긴다
+function mergeGloss(g, l) {
+  const m = Object.assign({}, parseGloss(g), parseGloss(l));
+  return Object.keys(m).map(k => `${k} = ${m[k]}`).join('\n');
+}
+const globalGloss = w => (typeof globalGlossText === 'function' ? globalGlossText() : w.glossGlobal) || '';
 
 /* ---------- Gemini ---------- */
 // ctx: { note, glossText, card, summary, prev: [앞 문단 번역] }
@@ -539,7 +547,7 @@ function doneKo(w) {
 }
 // 줄거리는 3묶음마다 한 번만 갱신(요청·출력 절약). 건너뛴 묶음은 갱신할 때 번역문으로 함께 알려준다.
 function makeCtx(w, ci, k) {
-  const ctx = { note: w.note, glossText: w.glossText, card: w.card, summary: w.summary, prev: prevKo(w, ci, k), askSummary: false, unsum: '' };
+  const ctx = { note: w.note, glossText: mergeGloss(globalGloss(w), w.glossText), card: w.card, summary: w.summary, prev: prevKo(w, ci, k), askSummary: false, unsum: '' };
   const list = doneKo(w);
   const behind = Math.max(0, list.length - (w.sumN == null ? list.length : w.sumN));
   if (!clean(w.summary) || behind >= 2) {
@@ -885,6 +893,7 @@ const isAuto = v => !v.trim() || /^(자동|auto)$/i.test(v.trim());
 
 /* ---------- GitHub 동기화 (비공개 저장소) ---------- */
 const GH_API = 'https://api.github.com';
+function globalGlossText() { return store.get('gloss-global', ''); }
 const ghCfg = () => ({ token: store.get('gh-token', '').trim(), repo: store.get('gh-repo', 'novel-study-data').trim() || 'novel-study-data', owner: store.get('gh-owner', '') });
 const ghOn = () => !!ghCfg().token;
 class GhError extends Error { constructor(st, msg) { super(msg); this.status = st; } }
@@ -970,6 +979,7 @@ function entryOf(w) {
 async function pullIndex() {
   const t = await ghGetText('index.json');
   remoteIndex = t ? JSON.parse(t) : [];
+  try { if (!store.get('gloss-global', '')) { const g = await ghGetText('glossary.txt'); if (g) store.set('gloss-global', g); } } catch (e) {}
   return remoteIndex;
 }
 async function writeIndex(id, entry) {
@@ -2448,6 +2458,7 @@ function showContext() {
   for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'card'], ['wSum', 'summary']]) {
     if (document.activeElement !== $(id)) $(id).value = work[f] || '';
   }
+  if (document.activeElement !== $('gGloss')) $('gGloss').value = globalGlossText();
 }
 for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'card'], ['wSum', 'summary']]) {
   $(id).addEventListener('input', () => {
@@ -2461,10 +2472,9 @@ for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'car
 // 이름표를 고치면 이미 번역된 글의 옛 표기도 같이 바꾼다 (영어 키는 그대로, 한국어 표기만 바뀐 줄만)
 let glossBase = null, glossBak = null;
 $('gloss').addEventListener('focus', () => { if (work) glossBase = parseGloss(work.glossText); });
-$('gloss').addEventListener('blur', async () => {
-  if (!work || !glossBase || running) { glossBase = null; return; }
-  const base = glossBase; glossBase = null;
-  const now = parseGloss(work.glossText), pairs = [];
+async function applyGlossChange(base, now) {
+  if (!work || running) return;
+  const pairs = [];
   for (const k of Object.keys(now)) if (base[k] && base[k] !== now[k] && base[k].length >= 2 && !now[k].includes(base[k])) pairs.push([base[k], now[k]]);
   if (!pairs.length) return;
   const bak = []; let n = 0, paras = 0;
@@ -2485,7 +2495,25 @@ $('gloss').addEventListener('blur', async () => {
   ghLater(() => pushWork(work));
   renderProgress();
   $('glossUndo').classList.remove('hidden');
-  log(`이름표 변경을 번역문에 적용했어요: ${pairs.map(([f, r]) => `${f}→${r}`).join(', ')} · ${n}군데(${paras}문단). 잘못 바뀌었으면 [되돌리기]를 누르세요.`);
+  log(`이름표 변경을 이 작품의 번역문에 적용했어요: ${pairs.map(([f, r]) => `${f}→${r}`).join(', ')} · ${n}군데(${paras}문단). 잘못 바뀌었으면 [되돌리기]를 누르세요.`);
+}
+$('gloss').addEventListener('blur', () => {
+  if (!work || !glossBase) { glossBase = null; return; }
+  const base = glossBase; glossBase = null;
+  applyGlossChange(base, parseGloss(work.glossText));
+});
+// 공용 이름표: 이 기기에 저장 + GitHub(glossary.txt)에 올려 서버 번역도 같은 이름표를 쓴다
+let gBase = null;
+$('gGloss').addEventListener('focus', () => { gBase = parseGloss(globalGlossText()); });
+$('gGloss').addEventListener('input', () => {
+  store.set('gloss-global', $('gGloss').value);
+  clearTimeout($('gGloss')._t);
+  $('gGloss')._t = setTimeout(() => { if (ghOn()) ghLater(() => ghPut('glossary.txt', globalGlossText(), '공용 이름표')); }, 1500);
+});
+$('gGloss').addEventListener('blur', () => {
+  if (!gBase) return;
+  const base = gBase; gBase = null;
+  applyGlossChange(base, parseGloss(globalGlossText()));
 });
 $('glossUndo').addEventListener('click', async () => {
   if (!work || !glossBak) return;
