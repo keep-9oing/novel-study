@@ -1060,7 +1060,7 @@ async function renderLibrary() {
         const w = await getWork(it.id);
         if (!w) { setSync('작품을 불러오지 못했습니다.', true); return; }
         work = w;
-        if (a === 'read') { if (ghOn()) { try { await pullProgress(work); } catch (err) {} } openReader(); }
+        if (a === 'read') { openReader(); if (ghOn() && !running) pullProgress(work).catch(() => {}); }
         else { showWork(); }
       } catch (err) { setSync(err.message, true); }
     });
@@ -2321,7 +2321,7 @@ $('start').addEventListener('click', () => { if (work && !running) run(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
-$('readBtn').addEventListener('click', async () => { if (!work) return; if (ghOn() && !running) { try { await pullProgress(work); } catch (e) {} } openReader(); });
+$('readBtn').addEventListener('click', async () => { if (!work) return; openReader(); if (ghOn() && !running) pullProgress(work).catch(() => {}); });
 $('wClose').addEventListener('click', closeWork);
 $('epub').addEventListener('click', () => buildEpub().catch(e => log(`EPUB 생성 실패: ${e.message}`, true)));
 function showContext() {
