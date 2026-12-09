@@ -67,6 +67,11 @@ ul.chs .tag{flex:none;margin-left:auto;font-size:12px;color:var(--mute);border:1
 ul.lib{list-style:none;padding:0;margin:0}
 ul.lib li{padding:12px 0;border-top:1px solid var(--line)}
 ul.lib li:first-child{border-top:0}
+ul.lib li{padding-left:10px;padding-right:10px;border-radius:10px;margin-top:6px;border:1px solid var(--line)}
+ul.lib li.todo{background:var(--accbg);border-color:var(--acc);border-left-width:5px}
+ul.lib li.todo .lt{font-weight:700}
+ul.lib li.done{background:var(--panel);opacity:.62}
+ul.lib li.done .lt{font-weight:400;color:var(--mute)}
 .lt{font-size:17px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
 .ls{font-size:14px;color:var(--mute);margin:2px 0 8px}
 .ls .tag{border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:4px;font-size:12px}
@@ -1045,6 +1050,7 @@ async function renderLibrary() {
   ul.textContent = '';
   for (const it of items) {
     const li = document.createElement('li');
+    li.className = it.total && it.done >= it.total ? 'done' : 'todo';
     const pct = it.total ? Math.round(it.done / it.total * 100) : 0;
     const pos = (it.reading && it.reading.ch != null ? ` · ${it.reading.ch + 1}장 읽는 중` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
     const tag = it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
