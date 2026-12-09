@@ -1046,7 +1046,7 @@ async function renderLibrary() {
     li.querySelector('.lt').textContent = it.title;
     li.addEventListener('click', async e => {
       const a = e.target.dataset && e.target.dataset.a;
-      if (!a || running) return;
+      if (!a || (running && a !== 'read')) return;   // 번역 중에도 다른 작품 읽기는 된다
       if (a === 'del') {
         const b = e.target;
         if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = ghOn() ? '정말 삭제 (GitHub 포함)' : '정말 삭제'; setTimeout(() => { b.dataset.armed = ''; b.textContent = '삭제'; }, 4000); return; }
