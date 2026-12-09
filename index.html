@@ -64,6 +64,9 @@ ul.chs .tag{flex:none;margin-left:auto;font-size:12px;color:var(--mute);border:1
 .log{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--panel);border-radius:10px;padding:10px 12px;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:var(--mute)}
 .log .e{color:var(--bad)}
 .note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.libstat{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px;line-height:1.5}
+.libstat.on{border-color:var(--acc);background:var(--accbg)}
+.libstat b{font-weight:700}
 ul.lib{list-style:none;padding:0;margin:0}
 ul.lib li{padding:12px 0;border-top:1px solid var(--line)}
 ul.lib li:first-child{border-top:0}
@@ -166,6 +169,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 
 <section class="card">
 <h2>서재</h2>
+<div class="libstat" id="libStat">불러오는 중…</div>
 <div class="row" style="margin-bottom:6px"><button id="allBtn" type="button">남은 작품 모두 번역</button><button id="allStop" type="button" disabled>중지</button></div>
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <ul class="lib" id="lib"></ul>
@@ -1079,6 +1083,7 @@ async function renderLibrary() {
     });
     ul.appendChild(li);
   }
+  try { updateLibStat(); } catch (e) {}
 }
 
 /* ---------- 작품 화면 / 번역 ---------- */
@@ -1147,6 +1152,7 @@ function renderProgress() {
   if (!work) return;
   renderRedo();
   try { updateRunStat(); } catch (e) {}
+  try { updateLibStat(); } catch (e) {}
   let total = 0, done = 0;
   const list = $('chs');
   list.textContent = '';
@@ -2203,7 +2209,7 @@ $('srvBtn').addEventListener('click', async () => {
     await db.put(w);
     await ghQueue;
     await pushWork(w);
-    await ghDispatch({ work_id: w.id, from: String(from), to: String(to), vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
+    await ghDispatch({ work_id: w.id, label: w.id.slice(0, 8), from: String(from), to: String(to), vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
     log(`서버 번역을 시작했습니다 (${from}~${to}챕터). 폰을 꺼도 됩니다. 앱을 켜 두면 1분마다 새 번역이 자동으로 들어옵니다.`);
     srvWatch(true);
   } catch (e) { log(e.message, true); }
@@ -2256,6 +2262,53 @@ async function srvPoll() {
     if (rem.done >= rem.total) { srvWatch(false); log('서버 번역이 모두 끝났습니다.'); }
   } catch (e) {}
 }
+/* ---------- 서재 맨 위 번역 현황 (지금 뭐가 도는지, 대기열이 몇 개인지) ---------- */
+let libSrv = { at: 0, runs: [] }, libStatBusy = false;
+async function updateLibStat(force) {
+  const el = $('libStat');
+  if (!el || libStatBusy || (el.offsetParent === null && !force)) return;
+  libStatBusy = true;
+  try {
+    const pctOf = e => (e.total ? Math.round(e.done / e.total * 100) : 0);
+    let pend = await pendingWorks();
+    if (running && work) {
+      const cur = entryOf(work);
+      pend = pend.filter(e => e.id !== work.id);
+      el.className = 'libstat on';
+      el.innerHTML = `📱 <b>이 폰에서 번역 중</b>: ${esc(cur.title)} · ${pctOf(cur)}% (${cur.done}/${cur.total}묶음)<br>대기 중인 작품 ${pend.length}개${pend.length ? ' — ' + esc(pend.slice(0, 4).map(e => e.title).join(', ')) + (pend.length > 4 ? ' …' : '') : ''}`;
+      return;
+    }
+    if (!ghOn()) { el.className = 'libstat'; el.textContent = `번역 중인 작업 없음 · 남은 작품 ${pend.length}개`; return; }
+    if (Date.now() - libSrv.at > 25000 || force) {
+      try {
+        const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/runs?per_page=6`);
+        if (r.ok) libSrv = { at: Date.now(), runs: ((await r.json()).workflow_runs || []).filter(x => /^(in_progress|queued|waiting|pending|requested)$/.test(x.status)) };
+        if (libSrv.runs.length) { await pullIndex(); pend = await pendingWorks(); }
+      } catch (e) {}
+    }
+    const runs = libSrv.runs, going = runs.filter(x => x.status === 'in_progress'), waiting = runs.length - going.length;
+    if (!runs.length) { el.className = 'libstat'; el.textContent = `서버에서 도는 번역 없음 · 남은 작품 ${pend.length}개`; return; }
+    // 실행 이름("서버 번역 id앞8글자,id앞8글자")에서 작품 순서를 읽는다
+    const ids = [];
+    for (const x of (going[0] ? [going[0]] : runs).concat(going[0] ? runs.filter(y => y !== going[0]) : [])) {
+      const m = String(x.display_title || x.name || '').replace(/^서버 번역\s*/, '').match(/[0-9a-f]{8}/g) || [];
+      for (const k of m) if (!ids.includes(k)) ids.push(k);
+    }
+    const byPre = k => pend.find(e => e.id.startsWith(k));
+    const left = ids.map(byPre).filter(Boolean);
+    const t = going[0] ? ` (${ago(Date.parse(going[0].run_started_at || going[0].created_at))} 시작)` : '';
+    el.className = 'libstat on';
+    if (left.length) {
+      const cur = left[0], rest = left.slice(1);
+      el.innerHTML = `☁️ <b>서버 번역 중</b>${t}: ${esc(cur.title)} · ${pctOf(cur)}% (${cur.done}/${cur.total}묶음)<br>대기열 ${rest.length}개${rest.length ? ' — ' + esc(rest.slice(0, 4).map(e => e.title).join(' → ')) + (rest.length > 4 ? ' …' : '') : ''}${waiting ? ` · 예약된 실행 ${waiting}건` : ''}`;
+    } else {
+      el.innerHTML = `☁️ <b>서버 번역 중</b>${t} · 실행 ${runs.length}건${waiting ? ` (대기 ${waiting}건)` : ''}<br>남은 작품 ${pend.length}개`;
+    }
+  } catch (e) {}
+  finally { libStatBusy = false; }
+}
+setInterval(() => { if (document.visibilityState === 'visible') updateLibStat(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateLibStat(true); });
 /* ---------- 번역 상태 표시 (새로고침해도 진행 중인지 보이게) ---------- */
 const ago = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : `${Math.floor(m / 60)}시간 ${m % 60}분 전`; };
 let runStatBusy = false, srvAskAt = 0;
@@ -2355,7 +2408,7 @@ $('allSrv').addEventListener('click', async () => {
       const w = await db.get(e.id);
       if (w) { await ghQueue; await pushWork(w); }
     }
-    await ghDispatch({ work_ids: list.map(e => e.id).join(','), from: '1', to: '0', vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
+    await ghDispatch({ work_ids: list.map(e => e.id).join(','), label: list.map(e => e.id.slice(0, 8)).join(','), from: '1', to: '0', vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
     log(`서버 대기열을 시작했습니다: ${list.map((e, i) => `${i + 1}. ${e.title}`).join(' → ')}. 한 작품씩 순서대로 번역하고, 하루 무료 한도가 끝나면 멈춰요(내일 다시 누르면 이어서 해요). 폰을 꺼도 됩니다.`);
     srvWatch(true);
   } catch (e) { log(e.message, true); }
