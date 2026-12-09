@@ -606,6 +606,7 @@ function parseKo(raw, paras) {
     log('응답 일부(표현 노트 등)가 깨져 번역 문단만 살렸습니다.', true);
   }
   let ko = Array.isArray(obj.ko) ? obj.ko : Array.isArray(obj.pairs) ? obj.pairs.map(p => p && p.ko) : null;
+  if (paras.length === 1 && Array.isArray(ko) && ko.length > 1) ko = [ko.map(x => clean(x)).filter(Boolean).join(' ')];   // 한 문단을 여러 개로 쪼개 보냈으면 다시 합친다
   if (!ko || ko.length !== paras.length) throw new Error(`문단 수 불일치 (기대 ${paras.length}, 실제 ${ko ? ko.length : '없음'})`);
   ko = ko.map(k => clean(k));
   if (ko.some(k => !k)) throw new Error('빈 번역 문단');
@@ -745,7 +746,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
         throw new Refused(e.message);
       }
       // 문단 수가 계속 안 맞으면 반으로 나눠 따로 번역한다 (긴 묶음에서 모델이 문단을 쪼개거나 합칠 때)
-      if (paras.length > 4 && (/문단 수 불일치/.test(e.message) || ++nFmt >= 2)) return await splitRun('형식에 안 맞아', false);
+      if (paras.length > 1 && (/문단 수 불일치/.test(e.message) || ++nFmt >= 2)) return await splitRun('형식에 안 맞아', false);
       log(`응답 형식 오류 → 재시도 (${a}/${MAX_TRY}): ${e.message}`, true);
       await sleep(3000);
     }
