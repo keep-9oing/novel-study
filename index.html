@@ -10,8 +10,8 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 /* 색 변수: 오래된 이북리더기 브라우저도 읽을 수 있게 light-dark() 대신 미디어 쿼리 사용 */
-:root{color-scheme:light dark;--bg:#ffffff;--ink:#15171b;--mute:#4a505c;--line:#d5d8de;--panel:#f2f3f6;--acc:#2433c9;--accink:#ffffff;--accbg:#eaecff;--bad:#b42318;--good:#067647}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--ink:#e8eaee;--mute:#a3aab6;--line:#2a2e37;--panel:#171a21;--acc:#93a2ff;--accink:#0f1115;--accbg:#1c2140;--bad:#fca5a5;--good:#86efac}}
+:root{color-scheme:light dark;--bg:#ffffff;--ink:#15171b;--mute:#4a505c;--line:#d5d8de;--panel:#f2f3f6;--acc:#2433c9;--accink:#ffffff;--accbg:#eaecff;--bad:#b42318;--good:#067647;--livebg:#e3f6ea}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--ink:#e8eaee;--mute:#a3aab6;--line:#2a2e37;--panel:#171a21;--acc:#93a2ff;--accink:#0f1115;--accbg:#1c2140;--bad:#fca5a5;--good:#86efac;--livebg:#12301f}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Noto Sans KR","Apple SD Gothic Neo",sans-serif}
 .wrap{max-width:720px;margin:0 auto;padding:0 16px 48px}
@@ -65,7 +65,7 @@ ul.chs .tag{flex:none;margin-left:auto;font-size:12px;color:var(--mute);border:1
 .log .e{color:var(--bad)}
 .note{font-size:14px;color:var(--mute);margin:10px 0 0}
 .libstat{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14px;line-height:1.5}
-.libstat.on{border-color:var(--acc);background:var(--accbg)}
+.libstat.on{border-color:var(--good);background:var(--livebg)}
 .libstat b{font-weight:700}
 ul.lib{list-style:none;padding:0;margin:0}
 ul.lib li{padding:12px 0;border-top:1px solid var(--line)}
@@ -73,6 +73,8 @@ ul.lib li:first-child{border-top:0}
 ul.lib li{padding-left:10px;padding-right:10px;border-radius:10px;margin-top:6px;border:1px solid var(--line)}
 ul.lib li.todo{background:var(--accbg);border-color:var(--acc);border-left-width:5px}
 ul.lib li.todo .lt{font-weight:700}
+ul.lib li.live{background:var(--livebg);border-color:var(--good);border-left-width:5px}
+ul.lib li.live .lt{font-weight:700;color:var(--good)}
 ul.lib li.done{background:var(--panel);opacity:.62}
 ul.lib li.done .lt{font-weight:400;color:var(--mute)}
 .lt{font-size:17px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
@@ -1055,6 +1057,7 @@ async function renderLibrary() {
   for (const it of items) {
     const li = document.createElement('li');
     li.className = it.total && it.done >= it.total ? 'done' : 'todo';
+    li.dataset.id = it.id;
     const pct = it.total ? Math.round(it.done / it.total * 100) : 0;
     const pos = (it.reading && it.reading.ch != null ? ` · ${it.reading.ch + 1}장 읽는 중` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
     const tag = it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
@@ -2264,6 +2267,7 @@ async function srvPoll() {
 }
 /* ---------- 서재 맨 위 번역 현황 (지금 뭐가 도는지, 대기열이 몇 개인지) ---------- */
 let libSrv = { at: 0, runs: [] }, libStatBusy = false;
+function markLive(ids) { document.querySelectorAll('ul.lib li').forEach(li => li.classList.toggle('live', ids.includes(li.dataset.id))); }
 async function updateLibStat(force) {
   const el = $('libStat');
   if (!el || libStatBusy || (el.offsetParent === null && !force)) return;
@@ -2274,11 +2278,11 @@ async function updateLibStat(force) {
     if (running && work) {
       const cur = entryOf(work);
       pend = pend.filter(e => e.id !== work.id);
-      el.className = 'libstat on';
+      el.className = 'libstat on'; markLive([cur.id]);
       el.innerHTML = `📱 <b>이 폰에서 번역 중</b>: ${esc(cur.title)} · ${pctOf(cur)}% (${cur.done}/${cur.total}묶음)<br>대기 중인 작품 ${pend.length}개${pend.length ? ' — ' + esc(pend.slice(0, 4).map(e => e.title).join(', ')) + (pend.length > 4 ? ' …' : '') : ''}`;
       return;
     }
-    if (!ghOn()) { el.className = 'libstat'; el.textContent = `번역 중인 작업 없음 · 남은 작품 ${pend.length}개`; return; }
+    if (!ghOn()) { markLive([]); el.className = 'libstat'; el.textContent = `번역 중인 작업 없음 · 남은 작품 ${pend.length}개`; return; }
     if (Date.now() - libSrv.at > 25000 || force) {
       try {
         const r = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/runs?per_page=6`);
@@ -2287,7 +2291,7 @@ async function updateLibStat(force) {
       } catch (e) {}
     }
     const runs = libSrv.runs, going = runs.filter(x => x.status === 'in_progress'), waiting = runs.length - going.length;
-    if (!runs.length) { el.className = 'libstat'; el.textContent = `서버에서 도는 번역 없음 · 남은 작품 ${pend.length}개`; return; }
+    if (!runs.length) { markLive([]); el.className = 'libstat'; el.textContent = `서버에서 도는 번역 없음 · 남은 작품 ${pend.length}개`; return; }
     // 실행 이름("서버 번역 id앞8글자,id앞8글자")에서 작품 순서를 읽는다
     const ids = [];
     for (const x of (going[0] ? [going[0]] : runs).concat(going[0] ? runs.filter(y => y !== going[0]) : [])) {
@@ -2300,8 +2304,10 @@ async function updateLibStat(force) {
     el.className = 'libstat on';
     if (left.length) {
       const cur = left[0], rest = left.slice(1);
+      markLive([cur.id]);
       el.innerHTML = `☁️ <b>서버 번역 중</b>${t}: ${esc(cur.title)} · ${pctOf(cur)}% (${cur.done}/${cur.total}묶음)<br>대기열 ${rest.length}개${rest.length ? ' — ' + esc(rest.slice(0, 4).map(e => e.title).join(' → ')) + (rest.length > 4 ? ' …' : '') : ''}${waiting ? ` · 예약된 실행 ${waiting}건` : ''}`;
     } else {
+      markLive([]);
       el.innerHTML = `☁️ <b>서버 번역 중</b>${t} · 실행 ${runs.length}건${waiting ? ` (대기 ${waiting}건)` : ''}<br>남은 작품 ${pend.length}개`;
     }
   } catch (e) {}
