@@ -162,6 +162,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <section class="card">
 <h2>서재</h2>
 <div class="row" style="margin-bottom:6px"><button id="allBtn" type="button">남은 작품 모두 번역</button><button id="allStop" type="button" disabled>중지</button></div>
+<div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
 </section>
@@ -1188,7 +1189,7 @@ function renderProgress() {
 function setRunning(on) {
   running = on;
   $('start').disabled = on; $('stop').disabled = !on;
-  $('allBtn').disabled = on; $('allStop').disabled = !on;
+  $('allBtn').disabled = on; $('allStop').disabled = !on; $('allSrv').disabled = on;
   $('file').disabled = on; $('epub').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on; $('srvEpub').disabled = on;
 }
 async function keepAwake() {
@@ -2325,6 +2326,34 @@ $('scanUn').addEventListener('click', async () => {
 });
 $('start').addEventListener('click', () => { if (work && !running) run(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
+// 남은 작품을 한 번에 서버 대기열로: 서버가 한 작품씩 순서대로 번역한다 (폰을 꺼도 됨)
+$('allSrv').addEventListener('click', async () => {
+  if (running) return;
+  if (!ghOn()) { log('서버 번역은 GitHub 토큰이 필요합니다. 설정에서 넣어 주세요.', true); return; }
+  try {
+    const list = await pendingWorks();
+    if (!list.length) { log('번역할 작품이 없습니다. 모두 100%입니다.'); return; }
+    const rr = await ghReq(`/repos/${await ghOwner()}/${ghCfg().repo}/actions/runs?per_page=6`);
+    if (rr.ok) {
+      const act = ((await rr.json()).workflow_runs || []).filter(x => /^(in_progress|queued|waiting|pending|requested)$/.test(x.status));
+      if (act.length && !(srvAskAt && Date.now() - srvAskAt < 10000)) {
+        srvAskAt = Date.now();
+        log(`서버 번역이 이미 ${act.length}건 돌고 있어요. GitHub는 대기를 1건만 받아서, 지금 돌고 있는 게 끝난 뒤에 다시 누르는 게 안전해요. 그래도 대기열을 걸려면 10초 안에 한 번 더 누르세요.`, true);
+        updateRunStat();
+        return;
+      }
+    }
+    srvAskAt = 0;
+    log(`남은 작품 ${list.length}개를 서버 대기열에 겁니다…`);
+    for (const e of list) {   // 폰에만 있는 최신 상태를 먼저 올린다
+      const w = await db.get(e.id);
+      if (w) { await ghQueue; await pushWork(w); }
+    }
+    await ghDispatch({ work_ids: list.map(e => e.id).join(','), from: '1', to: '0', vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
+    log(`서버 대기열을 시작했습니다: ${list.map((e, i) => `${i + 1}. ${e.title}`).join(' → ')}. 한 작품씩 순서대로 번역하고, 하루 무료 한도가 끝나면 멈춰요(내일 다시 누르면 이어서 해요). 폰을 꺼도 됩니다.`);
+    srvWatch(true);
+  } catch (e) { log(e.message, true); }
+});
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('readBtn').addEventListener('click', async () => { if (!work) return; openReader(); if (ghOn() && !running) pullProgress(work).catch(() => {}); });
