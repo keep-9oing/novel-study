@@ -174,6 +174,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div class="libstat" id="libStat">불러오는 중…</div>
 <div class="row" style="margin-bottom:6px"><button id="allBtn" type="button">남은 작품 모두 번역</button><button id="allStop" type="button" disabled>중지</button></div>
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
+<button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
 </section>
@@ -1046,12 +1047,16 @@ async function renderLibrary() {
     if (m) m.remote = true;
     else map.set(e.id, Object.assign({}, e, { remote: true }));
   }
-  const items = [...map.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const isDone = e => e.total && e.done >= e.total;
+  const all = [...map.values()].sort((a, b) => (isDone(a) - isDone(b)) || (b.updated || 0) - (a.updated || 0));   // 덜 된 작품이 위, 끝난 작품이 아래
+  const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
+  const items = hideDone ? all.filter(e => !isDone(e)) : all;
+  { const bt = $('libDone'); bt.classList.toggle('hidden', !nDone); bt.textContent = hideDone ? `번역 끝난 작품 ${nDone}개 보기 ▾` : `번역 끝난 작품 ${nDone}개 접기 ▴`; }
   { const sel = $('appendTo'), cur = sel.value;
     sel.length = 1;
     for (const w of local.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0))) sel.add(new Option(`이어 붙이기 → ${w.title} (${w.chapters.length}챕터)`, w.id));
     sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''; }
-  $('libEmpty').classList.toggle('hidden', items.length > 0);
+  $('libEmpty').classList.toggle('hidden', all.length > 0);
   const ul = $('lib');
   ul.textContent = '';
   for (const it of items) {
@@ -2390,6 +2395,7 @@ $('scanUn').addEventListener('click', async () => {
   log(`원문이 남은 ${n}곳을 번역 전 상태로 되돌렸어요: ${where.slice(0, 8).join(', ')}${where.length > 8 ? ' …' : ''}. [번역 시작]을 누르면 그 부분만 다시 번역해요.`);
 });
 $('start').addEventListener('click', () => { if (work && !running) run(); });
+$('libDone').addEventListener('click', () => { store.set('lib-hide-done', store.get('lib-hide-done', '1') === '1' ? '0' : '1'); renderLibrary(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 // 남은 작품을 한 번에 서버 대기열로: 서버가 한 작품씩 순서대로 번역한다 (폰을 꺼도 됨)
 $('allSrv').addEventListener('click', async () => {
