@@ -211,8 +211,9 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <label class="chk"><input id="optVocab" type="checkbox" checked> 영어 표현 노트 만들기</label>
 <label for="wNote">번역 노트 (최우선 적용. 예: 토니는 피터에게 반말, 피터는 존댓말)</label>
 <textarea id="wNote" rows="3" placeholder="이 작품에서 꼭 지킬 것을 자유롭게 적으세요"></textarea>
-<label for="gloss">이름표 (한 줄에 하나: 영어 = 한국어. 번역하면서 자동으로 늘어나고, 고쳐도 됩니다)</label>
+<label for="gloss">이름표 (한 줄에 하나: 영어 = 한국어. 번역하면서 자동으로 늘어나고, 고치면 이미 번역된 글의 옛 표기도 자동으로 바뀝니다)</label>
 <textarea id="gloss" placeholder="Arthur = 아서&#10;Silver Ward = 실버 워드"></textarea>
+<div class="row" style="margin-top:6px"><button id="glossUndo" type="button" class="sm hidden">방금 자동으로 바꾼 번역문 되돌리기</button></div>
 <label for="wCard">작품 카드 (첫 번역 때 자동 작성. 인물·관계·말투. 고쳐도 됩니다)</label>
 <textarea id="wCard" rows="4"></textarea>
 <label for="wSum">지금까지 줄거리 (자동 갱신)</label>
@@ -2457,6 +2458,46 @@ for (const [id, f] of [['wNote', 'note'], ['gloss', 'glossText'], ['wCard', 'car
     $(id)._t = setTimeout(() => db.put(work), 500);
   });
 }
+// 이름표를 고치면 이미 번역된 글의 옛 표기도 같이 바꾼다 (영어 키는 그대로, 한국어 표기만 바뀐 줄만)
+let glossBase = null, glossBak = null;
+$('gloss').addEventListener('focus', () => { if (work) glossBase = parseGloss(work.glossText); });
+$('gloss').addEventListener('blur', async () => {
+  if (!work || !glossBase || running) { glossBase = null; return; }
+  const base = glossBase; glossBase = null;
+  const now = parseGloss(work.glossText), pairs = [];
+  for (const k of Object.keys(now)) if (base[k] && base[k] !== now[k] && base[k].length >= 2 && !now[k].includes(base[k])) pairs.push([base[k], now[k]]);
+  if (!pairs.length) return;
+  const bak = []; let n = 0, paras = 0;
+  const fix = (o, key) => {
+    let t = o[key], hit = false;
+    for (const [f, r] of pairs) if (t.includes(f)) { n += t.split(f).length - 1; t = t.split(f).join(r); hit = true; }
+    if (hit) { bak.push([o, key, o[key]]); o[key] = t; paras++; }
+  };
+  work.chapters.forEach(ch => {
+    Object.values(ch.chunks || {}).forEach(c => (c.ko || []).forEach((t, i) => { if (typeof t === 'string') fix(c.ko, i); }));
+    if (ch.notesKo) for (const key of Object.keys(ch.notesKo)) if (typeof ch.notesKo[key] === 'string') fix(ch.notesKo, key);
+  });
+  if (work.infoKo) for (const key of Object.keys(work.infoKo)) if (typeof work.infoKo[key] === 'string') fix(work.infoKo, key);
+  if (!n) return;
+  glossBak = bak;
+  work.updated = Date.now();
+  await db.put(work);
+  ghLater(() => pushWork(work));
+  renderProgress();
+  $('glossUndo').classList.remove('hidden');
+  log(`이름표 변경을 번역문에 적용했어요: ${pairs.map(([f, r]) => `${f}→${r}`).join(', ')} · ${n}군데(${paras}문단). 잘못 바뀌었으면 [되돌리기]를 누르세요.`);
+});
+$('glossUndo').addEventListener('click', async () => {
+  if (!work || !glossBak) return;
+  for (const [o, key, v] of glossBak) o[key] = v;
+  glossBak = null;
+  $('glossUndo').classList.add('hidden');
+  work.updated = Date.now();
+  await db.put(work);
+  ghLater(() => pushWork(work));
+  renderProgress();
+  log('이름표 때문에 바꾼 번역문을 되돌렸어요. (이름표 글자는 그대로예요)');
+});
 document.addEventListener('visibilitychange', () => {
   keepAwake();
   if (document.visibilityState === 'hidden' && !$('reader').classList.contains('hidden')) { savePos(); flushProgress(); }
