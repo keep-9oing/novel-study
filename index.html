@@ -80,6 +80,7 @@ ul.lib li{padding:12px 0;border-top:1px solid var(--line)}
 ul.lib li:first-child{border-top:0}
 ul.lib li.sec{border:0;background:none;padding:4px 2px;margin-top:14px;font-weight:700;font-size:15px;opacity:1}
 ul.lib li.donesec{cursor:pointer;color:var(--mute)}
+ul.lib li.todosec{cursor:pointer}
 ul.lib li{padding-left:10px;padding-right:10px;border-radius:10px;margin-top:6px;border:1px solid var(--line)}
 ul.lib li.todo{background:var(--accbg);border-color:var(--acc);border-left-width:5px}
 ul.lib li.todo .lt{font-weight:700}
@@ -1073,7 +1074,8 @@ async function renderLibrary() {
   const isDone = e => e.total && e.done >= e.total;
   const all = [...map.values()].sort((a, b) => (isDone(a) - isDone(b)) || (b.updated || 0) - (a.updated || 0));   // 덜 된 작품이 위, 끝난 작품이 아래
   const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
-  const items = hideDone ? all.filter(e => !isDone(e)) : all;
+  const hideTodo = store.get('lib-hide-todo', '0') === '1';
+  const items = all.filter(e => isDone(e) ? !hideDone : !hideTodo);
   const nStale = ghOn() && remoteOk ? all.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
   { const b = $('pushAll'); b.classList.toggle('hidden', !nStale); b.textContent = `GitHub에 안 올라간 작품 ${nStale}개 올리기`; }
   { const bt = $('libDone'); bt.classList.add('hidden'); if (0) bt.textContent = hideDone ? `번역 끝난 작품 ${nDone}개 보기 ▾` : `번역 끝난 작품 ${nDone}개 접기 ▴`; }
@@ -1091,8 +1093,8 @@ async function renderLibrary() {
     const kind = isDone(it) ? 'done' : 'todo';
     if (kind !== secNow) {
       secNow = kind;
-      if (kind === 'todo') sec(`📖 번역 안 된 작품 ${nTodo}개`, 'todosec');
-      else sec(`✅ 번역 끝난 작품 ${nDone}개 ${hideDone ? '▾ (눌러서 펼치기)' : '▴ (눌러서 접기)'}`, 'donesec', () => { store.set('lib-hide-done', '0'); renderLibrary(); });
+      if (kind === 'todo') sec(`📖 번역 안 된 작품 ${nTodo}개 ${hideTodo ? '▾ (눌러서 펼치기)' : '▴ (눌러서 접기)'}`, 'todosec', () => { store.set('lib-hide-todo', hideTodo ? '0' : '1'); renderLibrary(); });
+      else sec(`✅ 번역 끝난 작품 ${nDone}개 ${hideDone ? '▾ (눌러서 펼치기)' : '▴ (눌러서 접기)'}`, 'donesec', () => { store.set('lib-hide-done', hideDone ? '0' : '1'); renderLibrary(); });
     }
     const li = document.createElement('li');
     li.className = it.total && it.done >= it.total ? 'done' : 'todo';
@@ -1126,8 +1128,8 @@ async function renderLibrary() {
     });
     ul.appendChild(li);
   }
+  if (hideTodo && nTodo && !ul.querySelector('li.todosec')) { const h = document.createElement('li'); h.className = 'sec todosec'; h.textContent = `📖 번역 안 된 작품 ${nTodo}개 ▾ (눌러서 펼치기)`; h.addEventListener('click', () => { store.set('lib-hide-todo', '0'); renderLibrary(); }); ul.insertBefore(h, ul.firstChild); }
   if (hideDone && nDone && secNow !== 'done') sec(`✅ 번역 끝난 작품 ${nDone}개 ▾ (눌러서 펼치기)`, 'donesec', () => { store.set('lib-hide-done', '0'); renderLibrary(); });
-  else if (!hideDone && nDone) { const h = ul.querySelector('li.donesec'); if (h) h.onclick = () => { store.set('lib-hide-done', '1'); renderLibrary(); }; }
   try { updateLibStat(); } catch (e) {}
 }
 
