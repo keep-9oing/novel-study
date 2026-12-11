@@ -951,7 +951,8 @@ async function ghGetSha(f) {
 }
 async function ghPut(f, text, message) {
   let sha = shaCache[f];
-  for (let a = 0; a < 3; a++) {
+  for (let a = 0; a < 5; a++) {
+    if (a) await new Promise(r => setTimeout(r, 400 * a));
     const body = { message, content: b64(text) };
     if (sha) body.sha = sha;
     const r = await ghReq(await ghFile(f), { method: 'PUT', body });
@@ -971,6 +972,8 @@ async function ghDelete(f, message) {
 // 동기화 작업은 한 줄로 세워 순서대로 처리 (같은 파일 동시 수정 방지)
 let ghQueue = Promise.resolve();
 const ghLater = fn => (ghQueue = ghQueue.then(fn).catch(e => setSync('동기화 실패: ' + e.message, true)));
+// 줄 세운 뒤 결과(또는 오류)를 돌려받는 버전: 직접 올리면 다른 저장과 겹쳐 충돌이 나서 반드시 이걸로
+const ghRun = fn => new Promise((res, rej) => { ghLater(async () => { try { res(await fn()); } catch (e) { rej(e); throw e; } }); });
 let remoteIndex = [], remoteOk = false;
 const chunkCount = ch => Math.ceil(ch.paras.length / csOf(ch));
 const chDone = ch => Object.keys(ch.chunks).length;
@@ -2456,7 +2459,7 @@ $('pushAll').addEventListener('click', async () => {
     for (const w of await db.all()) {
       const r = remoteIndex.find(e => e.id === w.id);
       if (r && (r.updated || 0) >= (w.updated || 0)) continue;
-      try { await pushWork(w); n++; } catch (e) { fail++; log(`"${w.title}" 올리기 실패: ${e.message}`, true); }
+      try { await ghRun(() => pushWork(w)); n++; } catch (e) { fail++; log(`"${w.title}" 올리기 실패: ${e.message}`, true); }
     }
     await pullIndex();
     log(`GitHub에 ${n}개를 올렸어요.${fail ? ` 실패 ${fail}개는 로그를 확인하세요.` : ''}`);
@@ -2486,7 +2489,7 @@ $('allSrv').addEventListener('click', async () => {
     log(`남은 작품 ${list.length}개를 서버 대기열에 겁니다…`);
     for (const e of list) {   // 폰에만 있는 최신 상태를 먼저 올린다
       const w = await db.get(e.id);
-      if (w) { await ghQueue; await pushWork(w); }
+      if (w) await ghRun(() => pushWork(w));
     }
     await ghDispatch({ work_ids: list.map(e => e.id).join(','), label: list.map(e => e.id.slice(0, 8)).join(','), from: '1', to: '0', vocab: $('optVocab').checked ? 'true' : 'false', model: $('model').value.trim() });
     log(`서버 대기열을 시작했습니다: ${list.map((e, i) => `${i + 1}. ${e.title}`).join(' → ')}. 한 작품씩 순서대로 번역하고, 하루 무료 한도가 끝나면 멈춰요(내일 다시 누르면 이어서 해요). 폰을 꺼도 됩니다.`);
