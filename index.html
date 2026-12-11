@@ -1430,15 +1430,18 @@ async function runAll() {
   if (!P) return;
   await beginRun();
   log(`남은 작품 ${list.length}개를 순서대로 번역합니다: ${list.map(e => e.title).join(', ')}`);
-  let i = 0;
+  let i = 0, prevW = null;
   try {
     for (const e of list) {
       if (stopReq) break;
       const w = await getWork(e.id);
       if (!w) { log(`"${e.title}"을 불러오지 못해 건너뜁니다.`, true); continue; }
-      work = w;
-      showWork();
-      log(`(${++i}/${list.length}) "${w.title}" 번역 시작`);
+      // 사용자가 다른 작품을 읽거나 보고 있으면 화면을 뺏지 않는다 (번역은 뒤에서 계속)
+      const follow = !prevW || !work || work === prevW || work.id === prevW.id;
+      const reading = !$('reader').classList.contains('hidden');
+      if (follow && !reading) { work = w; showWork(); }
+      prevW = w;
+      log(`(${++i}/${list.length}) "${w.title}" 번역 시작${follow && !reading ? '' : ' (보고 계신 화면은 그대로 둡니다)'}`);
       await translateWork(w, 1, w.chapters.length, P, $('optVocab').checked);
       if (!stopReq) log(`"${w.title}" 완료`);
       renderLibrary();
