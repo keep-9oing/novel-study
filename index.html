@@ -185,7 +185,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div class="libstat" id="libStat">불러오는 중…</div>
 <div class="row" style="margin-bottom:6px"><button id="allBtn" type="button">남은 작품 모두 번역</button><button id="allStop" type="button" disabled>중지</button></div>
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
-<button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px;border-color:#b42318;color:#b42318"></button>
+<button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
@@ -1077,7 +1077,11 @@ async function renderLibrary() {
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
   const items = all.filter(e => isDone(e) ? !hideDone : !hideTodo);
   const nStale = ghOn() && remoteOk ? all.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
-  { const b = $('pushAll'); b.classList.toggle('hidden', !nStale); b.textContent = `GitHub에 안 올라간 작품 ${nStale}개 올리기`; }
+  { const b = $('pushAll');
+    b.classList.toggle('hidden', !ghOn());
+    b.dataset.n = nStale;
+    b.textContent = !remoteOk ? 'GitHub 올라간 상태 확인하기' : nStale ? `GitHub에 안 올라간 작품 ${nStale}개 올리기` : '✓ 모든 작품이 GitHub에 올라가 있어요 (눌러서 다시 확인)';
+    b.style.color = nStale ? '#b42318' : ''; b.style.borderColor = nStale ? '#b42318' : ''; }
   { const bt = $('libDone'); bt.classList.add('hidden'); if (0) bt.textContent = hideDone ? `번역 끝난 작품 ${nDone}개 보기 ▾` : `번역 끝난 작품 ${nDone}개 접기 ▴`; }
   { const sel = $('appendTo'), cur = sel.value;
     sel.length = 1;
@@ -2442,6 +2446,7 @@ $('start').addEventListener('click', () => { if (work && !running) run(); });
 $('pushAll').addEventListener('click', async () => {
   if (!ghOn()) return;
   const b = $('pushAll'); b.disabled = true;
+  if (b.dataset.n === '0' || !remoteOk) { try { await pullIndex(); log('GitHub 목록을 다시 불러왔어요.'); } catch (e) { log(e.message, true); } b.disabled = false; renderLibrary(); return; }
   try {
     await pullIndex();
     let n = 0, fail = 0;
