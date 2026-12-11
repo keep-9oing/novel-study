@@ -1229,7 +1229,7 @@ function setRunning(on) {
   running = on;
   $('start').disabled = on; $('stop').disabled = !on;
   $('allBtn').disabled = on; $('allStop').disabled = !on; $('allSrv').disabled = on;
-  $('file').disabled = on; $('epub').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on; $('srvEpub').disabled = on;
+  $('epub').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on; $('srvEpub').disabled = on;
 }
 async function keepAwake() {
   try { if (running && navigator.wakeLock && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -2134,21 +2134,22 @@ async function addFile(f) {
 $('serMerge').addEventListener('change', () => { $('serTitle').style.display = $('serMerge').checked ? '' : 'none'; });
 $('file').addEventListener('change', async () => {
   const files = [...$('file').files];
-  if (!files.length || running) return;
+  if (!files.length) return;
+  const busy = running;   // 번역 중에도 추가는 되게: 열려 있는 작품 화면은 바꾸지 않는다
   let last = null;
   const added = [], bad = [];
   try {
     if ($('appendTo').value) {
       const r = await appendToWork(files, $('appendTo').value);
       if (r.err) { log(r.err, true); return; }
-      renderLibrary(); work = r.w; showWork();
+      renderLibrary(); if (!busy) { work = r.w; showWork(); }
       log(r.added ? `"${r.w.title}"에 ${r.added}챕터를 이어 붙였어요${r.skipped ? ` (이미 있던 ${r.skipped}챕터는 건너뜀)` : ''}. 전체 ${r.w.chapters.length}챕터. [번역 시작]을 누르면 새 챕터만 번역해요.` : '새로 붙일 챕터가 없어요. 이미 다 들어 있는 파일이에요.');
       return;
     }
     if ($('serMerge').checked && files.length > 1) {
       const r = await addSeries(files, clean($('serTitle').value));
       if (!r.w) { log('본문을 찾지 못했어요.', true); return; }
-      renderLibrary(); work = r.w; showWork();
+      renderLibrary(); if (!busy) { work = r.w; showWork(); }
       log(`"${r.w.title}" ${r.isNew ? '추가' : '(이미 있음)'}: ${files.length}개 파일, ${r.w.chapters.length}챕터. [번역 시작]을 누르세요.`);
       return;
     }
@@ -2161,8 +2162,8 @@ $('file').addEventListener('change', async () => {
       } catch (e) { bad.push(f.name); }
     }
     renderLibrary();
-    if (last) { work = last; showWork(); }
-    if (added.length === 1) log(`"${added[0]}" 추가: ${last.chapters.length}챕터. [번역 시작]을 누르세요.`);
+    if (last && !busy) { work = last; showWork(); }
+    if (added.length === 1) log(`"${added[0]}" 추가: ${last.chapters.length}챕터. ${busy ? '지금 번역이 끝난 뒤 서재에서 [번역·관리]로 여세요.' : '[번역 시작]을 누르세요.'}`);
     else if (added.length) log(`${added.length}개 추가: ${added.join(', ')}. 서재의 [남은 작품 모두 번역]을 누르면 순서대로 번역합니다.`);
     if (bad.length) log(`본문을 찾지 못한 파일: ${bad.join(', ')}. AO3의 Download → HTML 파일인지 확인하세요.`, true);
   } finally {
