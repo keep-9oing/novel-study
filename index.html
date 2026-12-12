@@ -628,19 +628,28 @@ function isUntrans(src, ko) {
   const han = (k.match(/[\u4e00-\u9fff]/g) || []).length;
   return han >= 6 && han > k.replace(/\s/g, '').length * 0.4;
 }
+// 모델이 문자열 값의 여는 따옴표를 빼먹고 보낸 JSON을 고친다: "3": 전부 그의 탓이었다 → "3": "전부 그의 탓이었다"
+function repairJson(raw) {
+  const q = v => JSON.stringify(String(v).trim().replace(/^"+|"+$/g, ''));
+  return String(raw)
+    .replace(/^(\s*"\d+"\s*:\s*)(?!["\[{])(.*?)(\s*,?)\s*$/gm, (m, a, v, c) => v.trim() ? a + q(v) + c : m)
+    .replace(/("(?:term|meaning|note)"\s*:\s*)(?!["\[{])([^"\n]*?|[^\n]*?)(?=\s*,\s*"(?:term|meaning|note)"\s*:|\s*\})/g, (m, a, v) => v.trim() ? a + q(v) : m);
+}
 function parseKo(raw, paras) {
   raw = String(raw || '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
-  let obj;
+  let obj, err0;
   try { obj = JSON.parse(raw); }
-  catch (e) {
+  catch (e0) { err0 = e0; try { obj = JSON.parse(repairJson(raw)); log('응답 형식을 고쳐서 읽었습니다.'); } catch (e1) { obj = undefined; } }
+  if (obj === undefined) {
+    const e = err0 || new Error('응답 형식 오류');
     // 표현 노트 따옴표 등이 깨져도 번역 문단만 멀쩡하면 그것만 살린다
     let k = grabJson(raw, 'ko');
     if (!k || typeof k !== 'object') {
       // 번역문 안에 이스케이프 안 된 큰따옴표가 있어 통째로 깨졌을 때: 한 줄에 하나씩 적힌 "번호": "번역" 줄을 직접 읽는다
       const rows = [];
       for (const line of raw.split('\n')) {
-        const m = line.match(/^\s*"(\d+)"\s*:\s*"([\s\S]*)"\s*,?\s*$/);
-        if (m) rows.push([m[1], m[2].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\')]);
+        const m = line.match(/^\s*"(\d+)"\s*:\s*(.*?)\s*,?\s*$/);
+        if (m) rows.push([m[1], m[2].replace(/^"|"$/g, '').replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\')]);
       }
       if (rows.length === paras.length && rows.every((r, i) => r[0] === String(i + 1))) k = Object.fromEntries(rows);
       else throw e;
