@@ -634,8 +634,17 @@ function parseKo(raw, paras) {
   try { obj = JSON.parse(raw); }
   catch (e) {
     // 표현 노트 따옴표 등이 깨져도 번역 문단만 멀쩡하면 그것만 살린다
-    const k = grabJson(raw, 'ko');
-    if (!Array.isArray(k)) throw e;
+    let k = grabJson(raw, 'ko');
+    if (!k || typeof k !== 'object') {
+      // 번역문 안에 이스케이프 안 된 큰따옴표가 있어 통째로 깨졌을 때: 한 줄에 하나씩 적힌 "번호": "번역" 줄을 직접 읽는다
+      const rows = [];
+      for (const line of raw.split('\n')) {
+        const m = line.match(/^\s*"(\d+)"\s*:\s*"([\s\S]*)"\s*,?\s*$/);
+        if (m) rows.push([m[1], m[2].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\')]);
+      }
+      if (rows.length === paras.length && rows.every((r, i) => r[0] === String(i + 1))) k = Object.fromEntries(rows);
+      else throw e;
+    }
     obj = { ko: k, vocab: grabJson(raw, 'vocab') || [], names: grabJson(raw, 'names') || [] };
     log('응답 일부(표현 노트 등)가 깨져 번역 문단만 살렸습니다.', true);
   }
