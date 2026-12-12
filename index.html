@@ -495,7 +495,7 @@ function buildPrompt(paras, ctx, withVocab) {
   if (ctx.askSummary && clean(ctx.unsum)) blocks.push(`[줄거리에 아직 반영 안 된 앞부분 번역 — 줄거리 갱신용. 다시 번역하지 마]\n${ctx.unsum.trim()}`);
   if (ctx.prev && ctx.prev.length) blocks.push(`[바로 앞 문단의 번역 — 이름·말투 참고용이야. 다시 번역하지 마]\n${ctx.prev.join('\n\n')}`);
   const vocabRule = withVocab
-    ? '4. "vocab": 영어 학습자에게 유용한 숙어·구동사·표현 3~5개를 {"term": "...", "meaning": "...", "note": "..."} 형태로 넣어. term은 본문에 나온 형태 그대로, meaning은 한국어 뜻, note는 이 문맥에서의 쓰임을 한국어 한 문장으로. term·meaning·note 글자 안에는 큰따옴표(\")를 절대 쓰지 말고, 인용이 필요하면 작은따옴표('')나 ‘ ’를 써.'
+    ? '4. "vocab": 영어 학습자에게 유용한 숙어·구동사·표현 3~5개를 {"term": "...", "meaning": "...", "note": "..."} 형태로 넣어. term은 본문에 나온 형태 그대로, meaning은 한국어 뜻, note는 이 문맥에서의 쓰임을 한국어 한 문장으로. term·meaning·note 글자 안에는 큰따옴표를 절대 쓰지 말고, 인용이 필요하면 ‘ ’를 써.'
     : '4. "vocab"은 빈 배열 []로 둬.';
   const cardRule = clean(ctx.card) ? '' : '\n- "card": 이 글의 인물(이름·성별·나이대·역할), 인물 사이 관계와 말투(누가 누구에게 반말·존댓말·하대), 배경·시대·분위기를 합쳐서 10줄 이내로 정리한 문자열. 원문에 나온 내용만 써.';
   return `너는 한국 웹소설·팬픽 전문 번역가이자 영어 학습 튜터야. 아래 영어 원문 문단 ${n}개를, 한국 사람이 한국 웹소설을 읽는 것처럼 자연스럽게 읽히는 한국어로 번역해줘.
