@@ -1944,7 +1944,8 @@ $('rrUndo').addEventListener('click', async () => {
 });
 $('rrX').addEventListener('click', hideRedo);
 $('rrGo').addEventListener('click', async () => {
-  if (!redoSel || running) return;
+  if (!redoSel) return;
+  if (running) { toast('번역이 돌아가는 중이라 지금은 못 해요. 번역을 멈추거나 끝난 뒤에 다시 눌러 주세요.'); return; }
   const { ci, i, text } = redoSel, instr = clean($('rrNote').value);
   const w = work, ch = w.chapters[ci], cs = csOf(ch), k = Math.floor(i / cs), idx = i - k * cs;
   const chunk = ch.chunks[k];
