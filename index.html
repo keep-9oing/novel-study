@@ -2022,7 +2022,7 @@ $('rrGo').addEventListener('click', async () => {
   if (running) {
     // 돌아가던 번역을 잠깐 멈추고 → 이 문단을 먼저 다시 번역하고 → 멈췄던 번역을 이어서 한다
     const kind = runKind, wid = runWorkId;
-    resume = kind === 'all' ? runAll : (work && work.id === wid ? run : null);
+    resume = kind === 'all' ? runAll : (work && work.id === wid ? (async () => { await run(); if (!stopReq) runAll(); }) : null);   // 한 작품만 돌리던 중이었어도 끝나면 남은 작품으로 이어간다
     stopReq = true;
     hideRedo(); $('rrNote').value = '';
     toast('돌아가던 번역을 잠깐 멈추고 이 문단을 먼저 다시 번역할게요.');
