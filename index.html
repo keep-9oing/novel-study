@@ -636,6 +636,16 @@ function repairJson(raw) {
     .replace(/^(\s*"\d+"\s*:\s*)(?!["\[{])(.*?)(\s*,?)\s*$/gm, (m, a, v, c) => v.trim() ? a + q(v) + c : m)
     .replace(/("(?:term|meaning|note)"\s*:\s*)(?!["\[{])([^"\n]*?|[^\n]*?)(?=\s*,\s*"(?:term|meaning|note)"\s*:|\s*\})/g, (m, a, v) => v.trim() ? a + q(v) : m);
 }
+// 표현 노트 JSON이 깨졌을 때, 읽을 수 있는 항목만 하나씩 건져 온다 (따옴표가 섞여도 term→meaning→note 순서로 읽음)
+function salvageVocab(raw) {
+  const s = String(raw), i = s.search(/"vocab"\s*:\s*\[/);
+  if (i < 0) return [];
+  const un = v => v.replace(/\\n/g, ' ').replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim();
+  const re = /"term"\s*:\s*"([\s\S]*?)"\s*,\s*"meaning"\s*:\s*"([\s\S]*?)"\s*,\s*"note"\s*:\s*"([\s\S]*?)"\s*\}/g, out = [];
+  let m; const seg = s.slice(i);
+  while ((m = re.exec(seg))) { const t = un(m[1]); if (t && t.length < 120) out.push({ term: t, meaning: un(m[2]), note: un(m[3]) }); }
+  return out;
+}
 function parseKo(raw, paras) {
   raw = String(raw || '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
   let obj, err0;
@@ -655,7 +665,7 @@ function parseKo(raw, paras) {
       if (rows.length === paras.length && rows.every((r, i) => r[0] === String(i + 1))) k = Object.fromEntries(rows);
       else throw e;
     }
-    obj = { ko: k, vocab: grabJson(raw, 'vocab') || [], names: grabJson(raw, 'names') || [] };
+    obj = { ko: k, vocab: grabJson(raw, 'vocab') || salvageVocab(raw), names: grabJson(raw, 'names') || [] };
     log('응답 일부(표현 노트 등)가 깨져 번역 문단만 살렸습니다.', true);
   }
   let ko = Array.isArray(obj.ko) ? obj.ko : Array.isArray(obj.pairs) ? obj.pairs.map(p => p && p.ko) : null;
