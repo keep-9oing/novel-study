@@ -261,7 +261,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <button class="sm" id="rMarkBtn" type="button">책갈피</button>
 <button class="sm" id="rHide" type="button">메뉴 숨기기</button>
 </div>
-<div id="rStat" class="rstat"><span id="rStatT" role="status"></span><button class="sm" id="rGo" type="button">번역</button><button class="sm" id="rStop" type="button" disabled>중지</button></div>
+<div id="rStat" class="rstat"><span id="rStatT" role="status"></span><button class="sm" id="rGo" type="button">번역 이어서</button><button class="sm" id="rStop" type="button" disabled>중지</button></div>
 <button id="rShow" class="sm hidden" type="button" aria-label="메뉴 보이기">☰</button>
 <div id="rMarks" class="rmarks hidden"></div>
 <article id="rText" class="rtext"></article>
@@ -2575,7 +2575,13 @@ $('allSrv').addEventListener('click', async () => {
   } catch (e) { log(e.message, true); }
 });
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
-$('rGo').addEventListener('click', () => { if (running) return; if (!work) return; toast('번역을 시작합니다. 번역된 부분은 건너뛰고 이어서 해요.'); run(); });
+$('rGo').addEventListener('click', async () => {
+  if (running || !work) return;
+  const e = entryOf(work);
+  toast('번역을 시작합니다. 이 작품부터 끝내고 남은 작품도 쉬지 않고 이어서 해요.');
+  if (e.done < e.total) await run();     // 지금 읽는 작품 먼저
+  if (!stopReq) runAll();                // 그다음 남은 작품 전부 (중지 누르면 여기서 멈춤)
+});
 $('rStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); toast('지금 하던 부분까지만 하고 멈춥니다.'); });
 $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('readBtn').addEventListener('click', async () => { if (!work) return; openReader(); if (ghOn() && !running) pullProgress(work).catch(() => {}); });
