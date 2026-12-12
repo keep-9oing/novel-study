@@ -132,7 +132,7 @@ ul.lib li.done .lt{font-weight:400;color:var(--mute)}
 .rvocab div{margin:0 0 .7em}
 .rvocab.mid{border:1px solid var(--mute);border-radius:6px;padding:.6em .8em;margin:.3em 0 1.6em}
 .rnext{margin:2em 0;width:100%}
-.rnav{display:flex;border-top:1px solid var(--ink)}
+.rnav{display:none}
 .rnav button{flex:1;border-radius:0;border:0;border-right:1px solid var(--line);min-height:52px}
 .rredo{position:fixed;left:0;right:0;bottom:0;z-index:31;background:var(--bg);border-top:2px solid var(--ink);padding:10px 12px;display:flex;flex-direction:column;gap:8px}.rrsel{font-size:14px;color:var(--mute);max-height:4.5em;overflow:auto}.rpop{position:fixed;left:12px;right:12px;bottom:64px;max-height:55vh;overflow:auto;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:16px;z-index:30;max-width:40em;margin:0 auto}
 .rpop p{margin:0 0 .5em}
@@ -1872,6 +1872,36 @@ $('rHide').addEventListener('click', () => { store.set('read-nomenu', '1'); appl
 $('rShow').addEventListener('click', () => { store.set('read-nomenu', '0'); applyReaderPrefs(); });
 $('rSmall').addEventListener('click', () => { rSize = Math.max(14, rSize - 1); store.set('read-size', rSize); applyReaderPrefs(); });
 $('rBig').addEventListener('click', () => { rSize = Math.min(30, rSize + 1); store.set('read-size', rSize); applyReaderPrefs(); });
+// 끝에서 한 번 더 밀면 챕터 이동: 맨 아래에서 위로 밀기 → 다음 챕터, 맨 위에서 아래로 당기기 → 이전 챕터
+// (스크롤하다 끝에 닿은 그 동작에서는 안 넘어가고, 이미 끝에 있는 상태에서 다시 밀 때만 넘어가요)
+(() => {
+  const box = $('rText'), TH = 90;
+  const atTop = () => box.scrollTop <= 1, atBot = () => box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+  const go = dir => {
+    const ci = +$('rCh').value, n = work ? work.chapters.length : 0;
+    if (dir > 0 && ci < n - 1) { renderChapter(ci + 1, 0); toast(`다음 챕터로 넘어갔어요`); }
+    else if (dir < 0 && ci > 0) { renderChapter(ci - 1, 0); box.scrollTop = box.scrollHeight; toast('이전 챕터로 넘어갔어요'); }
+    else toast(dir > 0 ? '마지막 챕터예요' : '첫 챕터예요');
+  };
+  let y0 = null, top0 = false, bot0 = false;
+  box.addEventListener('touchstart', e => { y0 = e.touches.length === 1 ? e.touches[0].clientY : null; top0 = atTop(); bot0 = atBot(); }, { passive: true });
+  box.addEventListener('touchend', e => {
+    if (y0 == null) return;
+    const dy = (e.changedTouches[0] || {}).clientY - y0; y0 = null;
+    if (bot0 && atBot() && dy < -TH) go(1);
+    else if (top0 && atTop() && dy > TH) go(-1);
+  }, { passive: true });
+  let acc = 0, accT = 0, wasTop = false, wasBot = false;
+  box.addEventListener('wheel', e => {
+    const now = Date.now();
+    if (now - accT > 400) { acc = 0; wasTop = atTop(); wasBot = atBot(); }
+    accT = now;
+    if ((e.deltaY > 0 && wasBot && atBot()) || (e.deltaY < 0 && wasTop && atTop())) {
+      acc += e.deltaY;
+      if (Math.abs(acc) > 160) { const d = acc > 0 ? 1 : -1; acc = 0; accT = 0; go(d); }
+    } else acc = 0;
+  }, { passive: true });
+})();
 $('rUp').addEventListener('click', () => { const b = $('rText'); b.scrollTop -= b.clientHeight * 0.9; });
 $('rDown').addEventListener('click', () => { const b = $('rText'); b.scrollTop += b.clientHeight * 0.9; });
 $('rText').addEventListener('scroll', () => { clearTimeout($('rText')._t); $('rText')._t = setTimeout(() => savePos(), 400); });
