@@ -96,7 +96,9 @@ ul.lib li.done .lt{font-weight:400;color:var(--mute)}
 .hidden{display:none!important}
 /* 읽기 모드: 전자잉크/폰 공용, 애니메이션 없음 */
 .reader{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
-.reader.nomenu .rbar,.reader.nomenu .rnav,.reader.nomenu .rmarks{display:none!important}
+.reader.nomenu .rbar,.reader.nomenu .rnav,.reader.nomenu .rmarks,.reader.nomenu .rstat{display:none!important}
+.rstat{padding:5px 12px;font-size:13px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.rstat b{font-weight:700}
 #rShow{position:fixed;top:6px;right:8px;z-index:25;opacity:.45;min-height:34px;padding:2px 10px}
 .rbar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--ink);flex-wrap:wrap}
 .rbar select{flex:1 1 140px;font-size:15px;font-family:inherit;min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:4px 8px}
@@ -258,6 +260,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <button class="sm" id="rMarkBtn" type="button">책갈피</button>
 <button class="sm" id="rHide" type="button">메뉴 숨기기</button>
 </div>
+<div id="rStat" class="rstat hidden" role="status"></div>
 <button id="rShow" class="sm hidden" type="button" aria-label="메뉴 보이기">☰</button>
 <div id="rMarks" class="rmarks hidden"></div>
 <article id="rText" class="rtext"></article>
@@ -1232,9 +1235,27 @@ function renderRedo() {
   }
   if (items.length > 30) { const m = document.createElement('div'); m.textContent = `…외 ${items.length - 30}곳`; box.appendChild(m); }
 }
+let runCur = null;   // 지금 번역 중인 작품 (읽기 화면 상태줄용)
+// 읽기 화면 위쪽 번역 진행 표시: 폰에서 돌면 진행률, 서버가 돌면 서재 현황판 내용을 그대로 보여 준다
+function updateReaderStat() {
+  const el = $('rStat'), rd = $('reader');
+  if (!el || !rd || rd.classList.contains('hidden')) return;
+  let html = '';
+  if (running && (runCur || work)) {
+    const e = entryOf(runCur || work), pct = e.total ? Math.round(e.done / e.total * 100) : 0;
+    const same = work && e.id === work.id;
+    html = `📱 <b>번역 중</b> · ${esc(e.title)}${same ? '' : ' (다른 작품)'} · ${pct}% (${e.done}/${e.total})`;
+  } else {
+    const ls = $('libStat');
+    if (ls && /\bon\b/.test(ls.className)) html = esc(ls.textContent.replace(/\s+/g, ' ').trim());
+  }
+  el.innerHTML = html;
+  el.classList.toggle('hidden', !html);
+}
 function renderProgress() {
   if (!work) return;
   renderRedo();
+  try { updateReaderStat(); } catch (e) {}
   try { updateRunStat(); } catch (e) {}
   try { updateLibStat(); } catch (e) {}
   let total = 0, done = 0;
@@ -1284,6 +1305,8 @@ function renderProgress() {
 }
 function setRunning(on) {
   running = on;
+  if (!on) runCur = null;
+  setTimeout(() => { try { updateReaderStat(); } catch (e) {} }, 0);
   $('start').disabled = on; $('stop').disabled = !on;
   $('allBtn').disabled = on; $('allStop').disabled = !on; $('allSrv').disabled = on;
   $('epub').disabled = on; $('wClose').disabled = on; $('srvBtn').disabled = on; $('srvGet').disabled = on; $('srvEpub').disabled = on;
@@ -1346,6 +1369,7 @@ async function makePlan() {
 // 작품 하나의 from~to 챕터 번역. P.pi(지금 쓰는 키·모델)는 다음 작품으로 이어진다.
 // 한도 소진 등 더 진행할 수 없으면 Fatal을 던진다.
 async function translateWork(w, from, to, P, withVocab) {
+  runCur = w;
   let changed = 0;
   const saveX = async () => { await db.put(w); renderProgress(); };
   try {
@@ -1647,6 +1671,7 @@ function openReader() {
   }).join('');
   applyReaderPrefs();
   $('reader').classList.remove('hidden');
+  try { updateReaderStat(); } catch (e) {}
   document.body.style.overflow = 'hidden';
   renderChapter(Math.min(pos.ch || 0, work.chapters.length - 1), pos.p || 0);
 }
@@ -2422,7 +2447,7 @@ async function updateLibStat(force) {
       el.innerHTML = `☁️ <b>서버 번역 중</b>${t} · 실행 ${runs.length}건${waiting ? ` (대기 ${waiting}건)` : ''}<br>남은 작품 ${pend.length}개`;
     }
   } catch (e) {}
-  finally { libStatBusy = false; }
+  finally { libStatBusy = false; try { updateReaderStat(); } catch (e) {} }
 }
 setInterval(() => { if (document.visibilityState === 'visible') updateLibStat(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateLibStat(true); });
