@@ -97,8 +97,9 @@ ul.lib li.done .lt{font-weight:400;color:var(--mute)}
 /* 읽기 모드: 전자잉크/폰 공용, 애니메이션 없음 */
 .reader{position:fixed;top:0;right:0;bottom:0;left:0;z-index:20;background:var(--bg);display:flex;flex-direction:column}
 .reader.nomenu .rbar,.reader.nomenu .rnav,.reader.nomenu .rmarks,.reader.nomenu .rstat{display:none!important}
-.rstat{padding:5px 12px;font-size:13px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.rstat{display:flex;gap:6px;align-items:center;padding:5px 12px;font-size:13px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .rstat b{font-weight:700}
+.rstat span{flex:1;min-width:0}
 #rShow{position:fixed;top:6px;right:8px;z-index:25;opacity:.45;min-height:34px;padding:2px 10px}
 .rbar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--ink);flex-wrap:wrap}
 .rbar select{flex:1 1 140px;font-size:15px;font-family:inherit;min-height:38px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:4px 8px}
@@ -260,7 +261,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <button class="sm" id="rMarkBtn" type="button">책갈피</button>
 <button class="sm" id="rHide" type="button">메뉴 숨기기</button>
 </div>
-<div id="rStat" class="rstat hidden" role="status"></div>
+<div id="rStat" class="rstat"><span id="rStatT" role="status"></span><button class="sm" id="rGo" type="button">번역</button><button class="sm" id="rStop" type="button" disabled>중지</button></div>
 <button id="rShow" class="sm hidden" type="button" aria-label="메뉴 보이기">☰</button>
 <div id="rMarks" class="rmarks hidden"></div>
 <article id="rText" class="rtext"></article>
@@ -1249,8 +1250,8 @@ function updateReaderStat() {
     const ls = $('libStat');
     if (ls && /\bon\b/.test(ls.className)) html = esc(ls.textContent.replace(/\s+/g, ' ').trim());
   }
-  el.innerHTML = html;
-  el.classList.toggle('hidden', !html);
+  $('rStatT').innerHTML = html || '번역 중 아님';
+  $('rGo').disabled = running; $('rStop').disabled = !running;
 }
 function renderProgress() {
   if (!work) return;
@@ -2574,6 +2575,8 @@ $('allSrv').addEventListener('click', async () => {
   } catch (e) { log(e.message, true); }
 });
 $('allStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
+$('rGo').addEventListener('click', () => { if (running) return; if (!work) return; toast('번역을 시작합니다. 번역된 부분은 건너뛰고 이어서 해요.'); run(); });
+$('rStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); toast('지금 하던 부분까지만 하고 멈춥니다.'); });
 $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('readBtn').addEventListener('click', async () => { if (!work) return; openReader(); if (ghOn() && !running) pullProgress(work).catch(() => {}); });
 $('wClose').addEventListener('click', closeWork);
