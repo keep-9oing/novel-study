@@ -316,6 +316,7 @@ const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
 const esc = s => String(s == null ? '' : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 let stopReq = false;
+let runKind = null, runWorkId = null;   // 지금 돌아가는 번역 종류('one'/'all') — 문단 다시 번역 뒤 이어서 하려고 기억
 const sleep = ms => new Promise(res => {
   const end = Date.now() + ms;
   const tick = () => (stopReq || Date.now() >= end) ? res() : setTimeout(tick, 300);
@@ -1435,6 +1436,7 @@ async function run() {
   const P = await makePlan();
   if (!P || !w) return;
   const from = Math.max(1, +$('from').value || 1), to = Math.min(w.chapters.length, +$('to').value || w.chapters.length);
+  runKind = 'one'; runWorkId = w.id;
   await beginRun();
   log(`번역 시작: ${from}~${to}챕터`);
   try {
@@ -1460,6 +1462,7 @@ async function runAll() {
   if (!list.length) { log('번역할 작품이 없습니다. 모두 100%입니다.'); return; }
   const P = await makePlan();
   if (!P) return;
+  runKind = 'all'; runWorkId = null;
   await beginRun();
   log(`남은 작품 ${list.length}개를 순서대로 번역합니다: ${list.map(e => e.title).join(', ')}`);
   let i = 0, prevW = null;
@@ -1943,17 +1946,13 @@ $('rrUndo').addEventListener('click', async () => {
   toast('이전 번역으로 되돌렸어요.');
 });
 $('rrX').addEventListener('click', hideRedo);
-$('rrGo').addEventListener('click', async () => {
-  if (!redoSel) return;
-  if (running) { toast('번역이 돌아가는 중이라 지금은 못 해요. 번역을 멈추거나 끝난 뒤에 다시 눌러 주세요.'); return; }
-  const { ci, i, text } = redoSel, instr = clean($('rrNote').value);
+async function doRedo(sel, instr) {
+  const { ci, i, text } = sel;
   const w = work, ch = w.chapters[ci], cs = csOf(ch), k = Math.floor(i / cs), idx = i - k * cs;
   const chunk = ch.chunks[k];
   if (!chunk || !chunk.ko || chunk.ko[idx] == null) { log('이 문단은 아직 번역 전이라 다시 번역할 수 없어요.', true); return; }
   const P = await makePlan();
   if (!P) return;
-  hideRedo();
-  $('rrNote').value = '';
   await beginRun();
   try {
     const old = chunk.ko[idx];
@@ -1988,6 +1987,29 @@ $('rrGo').addEventListener('click', async () => {
     toast(e instanceof Fatal ? e.message : `오류: ${e.message}`);
   } finally {
     await endRun();
+  }
+}
+$('rrGo').addEventListener('click', async () => {
+  if (!redoSel) return;
+  const sel = redoSel, instr = clean($('rrNote').value);
+  let resume = null;
+  if (running) {
+    // 돌아가던 번역을 잠깐 멈추고 → 이 문단을 먼저 다시 번역하고 → 멈췄던 번역을 이어서 한다
+    const kind = runKind, wid = runWorkId;
+    resume = kind === 'all' ? runAll : (work && work.id === wid ? run : null);
+    stopReq = true;
+    hideRedo(); $('rrNote').value = '';
+    toast('돌아가던 번역을 잠깐 멈추고 이 문단을 먼저 다시 번역할게요.');
+    log('문단 다시 번역을 위해 지금 하던 부분까지만 하고 잠깐 멈춥니다. 끝나면 번역을 이어서 합니다.');
+    const t0 = Date.now();
+    while (running && Date.now() - t0 < 180000) await new Promise(r => setTimeout(r, 300));
+    if (running) { toast('번역이 아직 멈추지 않았어요. 잠시 뒤에 다시 눌러 주세요.'); return; }
+  } else { hideRedo(); $('rrNote').value = ''; }
+  const w0 = work;
+  try { await doRedo(sel, instr); }
+  finally {
+    if (resume && work === w0) { log('멈췄던 번역을 이어서 시작합니다.'); resume(); }
+    else if (resume) log('보던 작품이 바뀌어서 번역을 자동으로 이어가지 않았어요. [번역 시작]을 눌러 주세요.');
   }
 });
 
