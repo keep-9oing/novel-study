@@ -108,6 +108,9 @@ ul.lib li.done .lt{font-weight:400;color:var(--mute)}
 .rmarks .mk span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .reader,.rtext{overscroll-behavior-y:contain}
 html:has(#reader:not(.hidden)),html:has(#reader:not(.hidden)) body{overscroll-behavior-y:none}
+.rtop{position:absolute;right:14px;bottom:18px;width:46px;height:46px;border-radius:50%;border:1px solid var(--ink);background:var(--panel);color:var(--ink);font-size:18px;opacity:.45;padding:0;min-height:0;z-index:5}
+.rtop:active{opacity:.9}
+.reader.nomenu .rtop{opacity:.3}
 .rtext{flex:1;overflow:auto;padding:12px 5% 40px;font-family:Georgia,"Noto Serif KR",serif;font-size:var(--rs,19px);line-height:1.7;max-width:46em;margin:0 auto;width:100%}
 .rtext h1{font-size:1.3em;line-height:1.3;border-bottom:1px solid var(--ink);padding-bottom:.4em}
 .rp{margin:0 0 1.1em;cursor:pointer}
@@ -268,6 +271,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div id="rMarks" class="rmarks hidden"></div>
 <article id="rText" class="rtext"></article>
 <div class="rnav"><button id="rUp" type="button">▲ 이전 화면</button><button id="rDown" type="button">다음 화면 ▼</button></div>
+<button id="rTop" class="rtop" type="button" aria-label="맨 위로">▲</button>
 <div id="rPop" class="rpop hidden" role="status"></div>
 <div id="rRedo" class="rredo hidden">
 <div id="rrSel" class="rrsel"></div>
@@ -1909,6 +1913,7 @@ $('rBig').addEventListener('click', () => { rSize = Math.min(30, rSize + 1); sto
     } else acc = 0;
   }, { passive: true });
 })();
+$('rTop').addEventListener('click', () => { $('rText').scrollTo({ top: 0, behavior: 'smooth' }); });
 $('rUp').addEventListener('click', () => { const b = $('rText'); b.scrollTop -= b.clientHeight * 0.9; });
 $('rDown').addEventListener('click', () => { const b = $('rText'); b.scrollTop += b.clientHeight * 0.9; });
 $('rText').addEventListener('scroll', () => { clearTimeout($('rText')._t); $('rText')._t = setTimeout(() => savePos(), 400); });
