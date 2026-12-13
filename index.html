@@ -2194,6 +2194,7 @@ function relPrefix(work) {
     const first = String(t[1]).split(',')[0].trim();
     const names = first.split(/[\/／]/).map(x => REL_KO[x.trim().toLowerCase()] || '');
     if (!names.length || names.some(x => !x)) return '';
+    if (names.length === 2 && names.includes('토니') && names.includes('스트레인지')) return '(닥터토니) ';
     return '(' + names.join('') + ') ';
   } catch (e) { return ''; }
 }
