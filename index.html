@@ -204,6 +204,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <p class="meta" id="wMeta"></p>
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
+<div class="row"><button id="rewipe" type="button">선택한 챕터 번역 지우고 다시 번역</button></div>
 <div class="row"><button id="scanUn" type="button">원문 남은 곳 찾아 되돌리기</button></div>
 <details id="frBox" style="margin:.4em 0"><summary style="cursor:pointer;font-weight:600;min-height:36px">번역문 찾아 바꾸기 (이 작품 전체)</summary>
 <input id="frFind" type="text" autocomplete="off" placeholder="찾을 말 (예: 펩퍼)" style="margin:.3em 0">
@@ -2644,6 +2645,21 @@ $('rGo').addEventListener('click', async () => {
   if (!stopReq) runAll();                // 그다음 남은 작품 전부 (중지 누르면 여기서 멈춤)
 });
 $('rStop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); toast('지금 하던 부분까지만 하고 멈춥니다.'); });
+$('rewipe').addEventListener('click', async () => {
+  if (running || !work) return;
+  const from = Math.max(1, +$('from').value || 1), to = Math.min(work.chapters.length, +$('to').value || work.chapters.length);
+  let n = 0;
+  for (let ci = from - 1; ci < to; ci++) n += Object.keys(work.chapters[ci].chunks || {}).length;
+  if (!n) { toast('선택한 챕터에 번역된 부분이 없어요.'); return; }
+  if (!confirm(`"${work.title}" ${from}~${to}챕터의 번역 ${n}묶음을 지우고 처음부터 다시 번역할까요?\n\n· 지운 번역은 되돌릴 수 없어요 (문단 단위 되돌리기도 안 돼요).\n· 무료 한도를 그만큼 다시 써요.\n· 직접 고친 번역도 같이 지워져요.`)) return;
+  for (let ci = from - 1; ci < to; ci++) { work.chapters[ci].chunks = {}; work.chapters[ci].hist = undefined; }
+  work.updated = Date.now();
+  await db.put(work);
+  ghLater(() => pushWork(work));
+  renderProgress();
+  log(`${from}~${to}챕터 번역을 지웠어요. 이어서 다시 번역을 시작합니다.`);
+  run();
+});
 $('stop').addEventListener('click', () => { stopReq = true; log('중지 요청: 지금 하던 부분까지만 하고 멈춥니다.'); });
 $('readBtn').addEventListener('click', async () => { if (!work) return; openReader(); if (ghOn() && !running) pullProgress(work).catch(() => {}); });
 $('wClose').addEventListener('click', closeWork);
