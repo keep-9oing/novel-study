@@ -650,6 +650,8 @@ function hasGlue(src, ko) {
     if (/^[A-Z]{1,5}$/.test(tok) || /^(cm|kg|km|mm|ml|lb|oz)$/.test(tok)) continue;
     if (!words.has(tok.toLowerCase())) return true;
   }
+  // 한자·가나·키릴·아랍 문자가 원문에 없는데 번역에 나오면 이것도 오류 (예: '로杰스')
+  for (const m of String(ko || '').matchAll(/[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f]/g)) if (!String(src || '').includes(m[0])) return true;
   return false;
 }
 // 모델이 문자열 값의 여는 따옴표를 빼먹고 보낸 JSON을 고친다: "3": 전부 그의 탓이었다 → "3": "전부 그의 탓이었다"
@@ -857,7 +859,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
     }
     const glued = parsed.ko.map((k, i) => hasGlue(paras[i], k) ? i : -1).filter(i => i >= 0);
     if (glued.length) {
-      log(`한글 사이에 영문 글자가 섞인 문단 ${glued.length}개 → 그 문단만 다시 요청합니다`, true);
+      log(`한글 사이에 영문·한자 등이 섞인 문단 ${glued.length}개 → 그 문단만 다시 요청합니다`, true);
       try {
         const R = await translateChunk(step, glued.map(i => paras[i]), Object.assign({}, ctx, { _redo: true, askSummary: false, prev: [] }), false, canFallback, P);
         if (R) glued.forEach((i, j) => { if (R.ko[j] && !isUntrans(paras[i], R.ko[j]) && !hasGlue(paras[i], R.ko[j])) parsed.ko[i] = R.ko[j]; });
@@ -1234,7 +1236,7 @@ function renderRedo() {
   if (!items.length) return;
   const h = document.createElement('div');
   h.style.fontWeight = '600';
-  h.textContent = `다시 번역할 부분 ${items.length}곳 (원문이 남았거나, 번역이 안 됐거나, 영문 글자가 섞임)`;
+  h.textContent = `다시 번역할 부분 ${items.length}곳 (원문이 남았거나, 번역이 안 됐거나, 다른 나라 글자가 섞임)`;
   box.appendChild(h);
   for (const it of items.slice(0, 30)) {
     const row = document.createElement('div');
