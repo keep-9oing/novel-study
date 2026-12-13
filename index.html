@@ -641,6 +641,16 @@ function isUntrans(src, ko) {
   const han = (k.match(/[\u4e00-\u9fff]/g) || []).length;
   return han >= 6 && han > k.replace(/\s/g, '').length * 0.4;
 }
+// 한글 낱말 안에 영문·외국어 글자가 잘못 섞인 번역(예: '알aug?', '킬monger') 찾기. 원문에 있는 단어·약어(MIT, 180cm)는 정상으로 본다
+function hasGlue(src, ko) {
+  const words = new Set(String(src || '').toLowerCase().match(/[a-z\u00c0-\u024f]+/g) || []);
+  for (const m of String(ko || '').matchAll(/[\uAC00-\uD7A3]([A-Za-z\u00c0-\u024f]{2,})|([A-Za-z\u00c0-\u024f]{2,})[\uAC00-\uD7A3]/g)) {
+    const tok = m[1] || m[2];
+    if (/^[A-Z]{1,5}$/.test(tok) || /^(cm|kg|km|mm|ml|lb|oz)$/.test(tok)) continue;
+    if (!words.has(tok.toLowerCase())) return true;
+  }
+  return false;
+}
 // 모델이 문자열 값의 여는 따옴표를 빼먹고 보낸 JSON을 고친다: "3": 전부 그의 탓이었다 → "3": "전부 그의 탓이었다"
 function repairJson(raw) {
   const q = v => JSON.stringify(String(v).trim().replace(/^"+|"+$/g, ''));
@@ -843,6 +853,14 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
       } catch (e) { if (!(e instanceof Refused)) throw e; }
       bad = bad.filter(i => isUntrans(paras[i], parsed.ko[i]));
       if (bad.length) throw new Refused(`번역되지 않고 원문으로 돌아온 문단 ${bad.length}개`);
+    }
+    const glued = parsed.ko.map((k, i) => hasGlue(paras[i], k) ? i : -1).filter(i => i >= 0);
+    if (glued.length) {
+      log(`한글 사이에 영문 글자가 섞인 문단 ${glued.length}개 → 그 문단만 다시 요청합니다`, true);
+      try {
+        const R = await translateChunk(step, glued.map(i => paras[i]), Object.assign({}, ctx, { _redo: true, askSummary: false, prev: [] }), false, canFallback, P);
+        if (R) glued.forEach((i, j) => { if (R.ko[j] && !isUntrans(paras[i], R.ko[j]) && !hasGlue(paras[i], R.ko[j])) parsed.ko[i] = R.ko[j]; });
+      } catch (e) { if (!(e instanceof Refused)) throw e; }
     }
     return parsed;
   }
@@ -1207,7 +1225,7 @@ function renderRedo() {
     const cs = csOf(ch);
     for (const k of Object.keys(ch.chunks || {})) {
       const c = ch.chunks[k], base = (+k) * cs;
-      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t)).length;
+      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t) || hasGlue(ch.paras[base + i], t)).length;
       if (bad) items.push({ ci, k, base, len: (c.ko || []).length, bad });
     }
   });
@@ -1215,7 +1233,7 @@ function renderRedo() {
   if (!items.length) return;
   const h = document.createElement('div');
   h.style.fontWeight = '600';
-  h.textContent = `다시 번역할 부분 ${items.length}곳 (원문이 남았거나 번역이 안 됨)`;
+  h.textContent = `다시 번역할 부분 ${items.length}곳 (원문이 남았거나, 번역이 안 됐거나, 영문 글자가 섞임)`;
   box.appendChild(h);
   for (const it of items.slice(0, 30)) {
     const row = document.createElement('div');
