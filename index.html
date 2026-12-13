@@ -1151,7 +1151,7 @@ async function renderLibrary() {
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
   let view = store.get('lib-view', 'all'); if (!['all', 'done-unread', 'readpct'].includes(view)) view = 'all'; if ($('libView').value !== view) $('libView').value = view;
   const hasRead = e => !!(e.reading && e.reading.ch != null && (e.reading.ch > 0 || (e.reading.p || 0) >= 5));   // 열어만 보고 닫은 건 '안 읽음' (첫 챕터 5문단 미만)
-  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: hasRead, 'readpct-low': hasRead };
+  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: e => hasRead(e) && !(e.readPct >= 97), 'readpct-low': hasRead };
   const flat = view !== 'all' && !!VF[view];
   const items = flat ? all.filter(VF[view]).sort((a, b) => view === 'readpct' ? (b.readPct || 0) - (a.readPct || 0) : view === 'readpct-low' ? (a.readPct || 0) - (b.readPct || 0) : 0) : all.filter(e => isDone(e) ? !hideDone : !hideTodo);
   const nStale = ghOn() && remoteOk ? all.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
