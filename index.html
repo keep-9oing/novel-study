@@ -2180,6 +2180,17 @@ function chapterBody(ch, withKo, withKe) {
   return html + '</section>';
 }
 // EPUB 한 권을 만든다. 앱(브라우저)과 서버(Node)가 같이 쓴다. zip은 JSZip 인스턴스, type은 'blob' 또는 'nodebuffer'
+const REL_KO = { 'steve rogers': '스티브', 'tony stark': '토니', 'james "bucky" barnes': '버키', 'bucky barnes': '버키', 'stephen strange': '스트레인지', 'loki': '로키', 'johnny storm': '조니', 'bruce wayne': '브루스', 'stephanie rogers': '스티브', 'antonia stark': '토니', '史蒂夫罗杰斯': '스티브', '托尼斯塔克': '토니' };
+function relPrefix(work) {
+  try {
+    const t = ((work.info && work.info.tags) || []).find(x => /^Relationships?$/.test(x[0]));
+    if (!t) return '';
+    const first = String(t[1]).split(',')[0].trim();
+    const names = first.split(/[\/／]/).map(x => REL_KO[x.trim().toLowerCase()] || '');
+    if (!names.length || names.some(x => !x)) return '';
+    return '(' + names.join('') + ') ';
+  } catch (e) { return ''; }
+}
 async function makeEpub(work, chs, withKo, withKe, zip, type) {
   const h = work.id.padEnd(32, '0');
   const uuid = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
@@ -2212,7 +2223,7 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 <spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
 </package>`);
   const data = await zip.generateAsync({ type, mimeType: 'application/epub+zip', compression: 'DEFLATE' });
-  const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
+  const name = relPrefix(work) + (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
   return { data, name };
 }
 async function buildEpub() {
