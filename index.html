@@ -650,6 +650,8 @@ function hasGlue(src, ko) {
     if (/^[A-Z]{1,5}$/.test(tok) || /^(cm|kg|km|mm|ml|lb|oz)$/.test(tok)) continue;
     if (!words.has(tok.toLowerCase())) return true;
   }
+  // 중국어 원문에서도 한글 바로 옆에 한자가 붙으면 오류 (예: '로杰스')
+  if (/[\uAC00-\uD7A3][\u4e00-\u9fff\u3400-\u4dbf]|[\u4e00-\u9fff\u3400-\u4dbf][\uAC00-\uD7A3]/.test(String(ko || ''))) return true;
   // 한자·가나·키릴·아랍 문자가 원문에 없는데 번역에 나오면 이것도 오류 (예: '로杰스')
   for (const m of String(ko || '').matchAll(/[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f]/g)) if (!String(src || '').includes(m[0])) return true;
   return false;
