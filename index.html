@@ -1144,7 +1144,7 @@ async function renderLibrary() {
   const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
   const view = store.get('lib-view', 'all'); if ($('libView').value !== view) $('libView').value = view;
-  const hasRead = e => !!(e.reading && e.reading.ch != null);
+  const hasRead = e => !!(e.reading && e.reading.ch != null && (e.reading.ch > 0 || (e.reading.p || 0) >= 5));   // 열어만 보고 닫은 건 '안 읽음' (첫 챕터 5문단 미만)
   const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead };
   const flat = view !== 'all' && !!VF[view];
   const items = flat ? all.filter(VF[view]) : all.filter(e => isDone(e) ? !hideDone : !hideTodo);
