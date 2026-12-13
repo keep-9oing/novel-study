@@ -1133,7 +1133,13 @@ async function renderLibrary() {
   let local = [];
   try { local = await db.all(); } catch (e) {}
   const map = new Map();
-  for (const w of local) map.set(w.id, Object.assign(entryOf(w), { local: true, reading: w.reading }));
+  const readPctOf = w => {   // 독서율: 읽던 위치까지의 문단 수 / 전체 문단 수
+    const r = w.reading; if (!r || r.ch == null) return null;
+    let tot = 0, before = 0;
+    w.chapters.forEach((c, i) => { tot += c.paras.length; if (i < r.ch) before += c.paras.length; });
+    return tot ? Math.min(100, Math.round((before + (r.p || 0)) / tot * 100)) : null;
+  };
+  for (const w of local) map.set(w.id, Object.assign(entryOf(w), { local: true, reading: w.reading, readPct: readPctOf(w) }));
   for (const e of remoteIndex) {
     const m = map.get(e.id);
     if (m) { m.remote = true; m.remoteUpdated = e.updated || 0; }
@@ -1177,7 +1183,7 @@ async function renderLibrary() {
     li.className = it.total && it.done >= it.total ? 'done' : 'todo';
     li.dataset.id = it.id;
     const pct = it.total ? Math.round(it.done / it.total * 100) : 0;
-    const pos = (it.reading && it.reading.ch != null ? ` · ${it.reading.ch + 1}장 읽는 중` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
+    const pos = (it.reading && it.reading.ch != null ? ` · 독서 ${it.readPct != null ? it.readPct + '%' : ''} (${it.reading.ch + 1}장)` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
     const stale = ghOn() && remoteOk && it.local && (!it.remote || (it.remoteUpdated || 0) < (it.updated || 0));
     const tag = stale ? '<span class="tag" style="background:#fde2e2;color:#b42318">GitHub에 최신이 안 올라감</span>' : it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
     li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
