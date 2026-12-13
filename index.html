@@ -1183,7 +1183,7 @@ async function renderLibrary() {
     li.className = it.total && it.done >= it.total ? 'done' : 'todo';
     li.dataset.id = it.id;
     const pct = it.total ? Math.round(it.done / it.total * 100) : 0;
-    const pos = (it.reading && it.reading.ch != null ? ` · 독서 ${it.readPct != null ? it.readPct + '%' : ''} (${it.reading.ch + 1}장)` : '') + (it.alt ? ` · 예비 모델 ${Math.round(it.alt / (it.done || 1) * 100)}%` : '');
+    const pos = (it.reading && it.reading.ch != null ? ` · 독서 ${it.readPct != null ? it.readPct + '%' : ''} (${it.reading.ch + 1}장)` : '');
     const stale = ghOn() && remoteOk && it.local && (!it.remote || (it.remoteUpdated || 0) < (it.updated || 0));
     const tag = stale ? '<span class="tag" style="background:#fde2e2;color:#b42318">GitHub에 최신이 안 올라감</span>' : it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
     li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
