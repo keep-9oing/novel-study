@@ -195,7 +195,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
-<select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">보기: 전체 (번역 안 된 작품 위, 끝난 작품 아래)</option><option value="done">번역 완료한 작품만</option><option value="done-unread">번역 완료 + 아직 안 읽은 작품</option><option value="done-read">번역 완료 + 읽은(읽는 중) 작품</option><option value="unread">안 읽은 작품 (번역 여부 무관)</option><option value="read">읽은(읽는 중) 작품</option></select>
+<select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">보기: 전체 (번역 안 된 작품 위, 끝난 작품 아래)</option><option value="done">번역 완료한 작품만</option><option value="done-unread">번역 완료 + 아직 안 읽은 작품</option><option value="done-read">번역 완료 + 읽은(읽는 중) 작품</option><option value="unread">안 읽은 작품 (번역 여부 무관)</option><option value="read">읽은(읽는 중) 작품</option><option value="readpct">읽은 작품 — 독서율 높은 순</option><option value="readpct-low">읽은 작품 — 독서율 낮은 순</option></select>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
 </section>
@@ -1151,9 +1151,9 @@ async function renderLibrary() {
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
   const view = store.get('lib-view', 'all'); if ($('libView').value !== view) $('libView').value = view;
   const hasRead = e => !!(e.reading && e.reading.ch != null && (e.reading.ch > 0 || (e.reading.p || 0) >= 5));   // 열어만 보고 닫은 건 '안 읽음' (첫 챕터 5문단 미만)
-  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead };
+  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: hasRead, 'readpct-low': hasRead };
   const flat = view !== 'all' && !!VF[view];
-  const items = flat ? all.filter(VF[view]) : all.filter(e => isDone(e) ? !hideDone : !hideTodo);
+  const items = flat ? all.filter(VF[view]).sort((a, b) => view === 'readpct' ? (b.readPct || 0) - (a.readPct || 0) : view === 'readpct-low' ? (a.readPct || 0) - (b.readPct || 0) : 0) : all.filter(e => isDone(e) ? !hideDone : !hideTodo);
   const nStale = ghOn() && remoteOk ? all.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
   { const b = $('pushAll');
     b.classList.toggle('hidden', !ghOn());
