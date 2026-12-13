@@ -195,6 +195,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
+<select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">보기: 전체 (번역 안 된 작품 위, 끝난 작품 아래)</option><option value="done">번역 완료한 작품만</option><option value="done-unread">번역 완료 + 아직 안 읽은 작품</option><option value="done-read">번역 완료 + 읽은(읽는 중) 작품</option><option value="unread">안 읽은 작품 (번역 여부 무관)</option><option value="read">읽은(읽는 중) 작품</option></select>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
 </section>
@@ -1142,7 +1143,11 @@ async function renderLibrary() {
   const all = [...map.values()].sort((a, b) => (isDone(a) - isDone(b)) || (b.updated || 0) - (a.updated || 0));   // 덜 된 작품이 위, 끝난 작품이 아래
   const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
-  const items = all.filter(e => isDone(e) ? !hideDone : !hideTodo);
+  const view = store.get('lib-view', 'all'); if ($('libView').value !== view) $('libView').value = view;
+  const hasRead = e => !!(e.reading && e.reading.ch != null);
+  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead };
+  const flat = view !== 'all' && !!VF[view];
+  const items = flat ? all.filter(VF[view]) : all.filter(e => isDone(e) ? !hideDone : !hideTodo);
   const nStale = ghOn() && remoteOk ? all.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
   { const b = $('pushAll');
     b.classList.toggle('hidden', !ghOn());
@@ -1160,9 +1165,10 @@ async function renderLibrary() {
   const nTodo = all.length - nDone;
   const sec = (txt, cls, fn) => { const h = document.createElement('li'); h.className = 'sec ' + cls; h.textContent = txt; if (fn) h.addEventListener('click', fn); ul.appendChild(h); };
   let secNow = '';
+  if (flat) sec(`🔎 ${$('libView').selectedOptions[0].textContent} · ${items.length}개`, 'todosec', null);
   for (const it of items) {
     const kind = isDone(it) ? 'done' : 'todo';
-    if (kind !== secNow) {
+    if (!flat && kind !== secNow) {
       secNow = kind;
       if (kind === 'todo') sec(`📖 번역 안 된 작품 ${nTodo}개 ${hideTodo ? '▾ (눌러서 펼치기)' : '▴ (눌러서 접기)'}`, 'todosec', () => { store.set('lib-hide-todo', hideTodo ? '0' : '1'); renderLibrary(); });
       else sec(`✅ 번역 끝난 작품 ${nDone}개 ${hideDone ? '▾ (눌러서 펼치기)' : '▴ (눌러서 접기)'}`, 'donesec', () => { store.set('lib-hide-done', hideDone ? '0' : '1'); renderLibrary(); });
@@ -1199,8 +1205,8 @@ async function renderLibrary() {
     });
     ul.appendChild(li);
   }
-  if (hideTodo && nTodo && !ul.querySelector('li.todosec')) { const h = document.createElement('li'); h.className = 'sec todosec'; h.textContent = `📖 번역 안 된 작품 ${nTodo}개 ▾ (눌러서 펼치기)`; h.addEventListener('click', () => { store.set('lib-hide-todo', '0'); renderLibrary(); }); ul.insertBefore(h, ul.firstChild); }
-  if (hideDone && nDone && secNow !== 'done') sec(`✅ 번역 끝난 작품 ${nDone}개 ▾ (눌러서 펼치기)`, 'donesec', () => { store.set('lib-hide-done', '0'); renderLibrary(); });
+  if (!flat && hideTodo && nTodo && !ul.querySelector('li.todosec')) { const h = document.createElement('li'); h.className = 'sec todosec'; h.textContent = `📖 번역 안 된 작품 ${nTodo}개 ▾ (눌러서 펼치기)`; h.addEventListener('click', () => { store.set('lib-hide-todo', '0'); renderLibrary(); }); ul.insertBefore(h, ul.firstChild); }
+  if (!flat && hideDone && nDone && secNow !== 'done') sec(`✅ 번역 끝난 작품 ${nDone}개 ▾ (눌러서 펼치기)`, 'donesec', () => { store.set('lib-hide-done', '0'); renderLibrary(); });
   try { updateLibStat(); } catch (e) {}
 }
 
@@ -2610,6 +2616,7 @@ $('pushAll').addEventListener('click', async () => {
   } catch (e) { log(e.message, true); }
   finally { b.disabled = false; renderLibrary(); }
 });
+$('libView').addEventListener('change', () => { store.set('lib-view', $('libView').value); renderLibrary(); });
 $('libDone').addEventListener('click', () => { store.set('lib-hide-done', store.get('lib-hide-done', '1') === '1' ? '0' : '1'); renderLibrary(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 // 남은 작품을 한 번에 서버 대기열로: 서버가 한 작품씩 순서대로 번역한다 (폰을 꺼도 됨)
