@@ -1016,16 +1016,22 @@ async function ghGetSha(f) {
 }
 async function ghPut(f, text, message) {
   let sha = shaCache[f];
-  for (let a = 0; a < 5; a++) {
-    if (a) await new Promise(r => setTimeout(r, 400 * a));
+  let why = '';
+  for (let a = 0; a < 6; a++) {
+    if (a) await new Promise(r => setTimeout(r, 700 * a));
     const body = { message, content: b64(text) };
     if (sha) body.sha = sha;
     const r = await ghReq(await ghFile(f), { method: 'PUT', body });
     if (r.ok) { shaCache[f] = (await r.json()).content.sha; return; }
-    if (r.status === 409 || r.status === 422) { sha = await ghGetSha(f); continue; }
+    if (r.status === 409 || r.status === 422) {
+      try { why = `${r.status} ${((await r.json()).message || '').slice(0, 120)}`; } catch (e) { why = String(r.status); }
+      delete shaCache[f];
+      sha = await ghGetSha(f);
+      continue;
+    }
     throw await ghFail(r);
   }
-  throw new GhError(409, 'GitHub 저장 충돌이 계속됩니다. 잠시 후 다시 시도하세요.');
+  throw new GhError(409, `GitHub 저장 충돌이 계속됩니다 (${f} · ${why}). 잠시 후 다시 시도하세요.`);
 }
 async function ghDelete(f, message) {
   const sha = await ghGetSha(f);
@@ -1056,6 +1062,12 @@ async function pullIndex() {
   return remoteIndex;
 }
 async function writeIndex(id, entry) {
+  for (let a = 0; ; a++) {
+    try { return await writeIndexOnce(id, entry); }
+    catch (e) { if (a >= 2 || !(e instanceof GhError) || e.status !== 409) throw e; await new Promise(r => setTimeout(r, 2000)); }
+  }
+}
+async function writeIndexOnce(id, entry) {
   const t = await ghGetText('index.json');
   let idx = t ? JSON.parse(t) : [];
   idx = idx.filter(e => e.id !== id);
