@@ -1237,6 +1237,7 @@ async function renderLibrary() {
 /* ---------- 작품 화면 / 번역 ---------- */
 function showWork() {
   $('workCard').classList.remove('hidden');
+  try { if (!(history.state && history.state.v)) history.pushState({ v: 'work' }, ''); } catch (e) {}
   $('wTitle').textContent = work.title;
   const words = work.chapters.reduce((s, c) => s + c.paras.join(' ').split(' ').length, 0);
   const inf = work.info || {};
@@ -1732,6 +1733,7 @@ function openReader() {
   }).join('');
   applyReaderPrefs();
   $('reader').classList.remove('hidden');
+  try { if (!(history.state && history.state.v === 'reader')) history.pushState({ v: 'reader' }, ''); } catch (e) {}
   try { updateReaderStat(); } catch (e) {}
   document.body.style.overflow = 'hidden';
   renderChapter(Math.min(pos.ch || 0, work.chapters.length - 1), pos.p || 0);
@@ -1910,7 +1912,11 @@ async function lookupKo(btn) {
     btn.textContent = '다시 시도';
   }
 }
-function closeReader() {
+function closeReader() {   // 닫기 버튼: 기록(뒤로가기 한 칸)도 같이 되돌려 popstate에서 실제로 닫음
+  if (history.state && history.state.v === 'reader') { history.back(); return; }
+  doCloseReader();
+}
+function doCloseReader() {
   try { hideRedo(); } catch (e) {}
   savePos();
   flushProgress();
@@ -1921,6 +1927,17 @@ function closeReader() {
   renderLibrary();
 }
 $('rClose').addEventListener('click', closeReader);
+// 뒤로가기: 읽기 화면 → 작품 카드 → (서재에서 한 번 더 누르면 앱 종료)
+window.addEventListener('popstate', () => {
+  const st = history.state && history.state.v;
+  if (!$('reader').classList.contains('hidden')) {
+    if (st === 'reader') return;
+    if (!$('rMarks').classList.contains('hidden')) { $('rMarks').classList.add('hidden'); try { history.pushState({ v: 'reader' }, ''); } catch (e) {} return; }
+    doCloseReader();
+    return;
+  }
+  if (!$('workCard').classList.contains('hidden') && st !== 'work') { $('workCard').classList.add('hidden'); window.scrollTo(0, 0); }
+});
 $('rCh').addEventListener('change', () => renderChapter(+$('rCh').value, 0));
 $('rMode').addEventListener('click', () => {
   const i = MODES.findIndex(m => m[0] === rMode);
