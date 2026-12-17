@@ -1052,7 +1052,7 @@ function entryOf(w) {
   const total = w.chapters.reduce((s, c) => s + chunkCount(c), 0), done = w.chapters.reduce((s, c) => s + chDone(c), 0);
   const alt = w.chapters.reduce((s, c) => s + Object.values(c.chunks).filter(x => x && x.alt).length, 0);
   const inf = w.info || {};
-  return { id: w.id, title: w.title, author: w.author || '', date: inf.updated || inf.published || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0, rel: relPrefix(w) };
+  return { id: w.id, title: w.title, author: w.author || '', date: inf.updated || inf.published || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0 };
 }
 async function pullIndex() {
   const t = await ghGetText('index.json');
@@ -1206,7 +1206,7 @@ async function renderLibrary() {
     const tag = stale ? '<span class="tag" style="background:#fde2e2;color:#b42318">GitHub에 최신이 안 올라감</span>' : it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
     li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
 <div class="lb"><button class="sm pri" type="button" data-a="read">읽기</button><button class="sm" type="button" data-a="open">번역·관리</button><button class="sm" type="button" data-a="del">삭제</button></div>`;
-    li.querySelector('.lt').textContent = (it.rel || '') + it.title;
+    li.querySelector('.lt').textContent = it.title;
     li.addEventListener('click', async e => {
       const a = e.target.dataset && e.target.dataset.a;
       if (!a || (running && a !== 'read')) return;   // 번역 중에도 다른 작품 읽기는 된다
@@ -2259,7 +2259,7 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 <spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
 </package>`);
   const data = await zip.generateAsync({ type, mimeType: 'application/epub+zip', compression: 'DEFLATE' });
-  const name = relPrefix(work) + (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
+  const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
   return { data, name };
 }
 async function buildEpub() {
