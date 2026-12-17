@@ -1358,6 +1358,29 @@ function renderProgress() {
     const up = mv(-1, '▲'), dn = mv(1, '▼');
     if (up) li.appendChild(up);
     if (dn) li.appendChild(dn);
+    // 챕터 삭제 (시리즈로 합친 책에서 필요 없는 편 빼기)
+    if (!running && work.chapters.length > 1) {
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'sm'; x.textContent = '✕'; x.title = '이 챕터 삭제'; x.style.cssText = 'flex:none;min-height:32px;padding:2px 10px;color:#c0392b';
+      x.addEventListener('click', async e => {
+        e.stopPropagation();
+        if (running) return;
+        if (!confirm(`"${ch.title}" 챕터를 삭제할까요?${d ? `\n번역된 ${d}묶음도 함께 사라져요.` : ''}\n되돌릴 수 없어요.`)) return;
+        work.chapters.splice(i, 1);
+        const r = work.reading;
+        if (r) {
+          if (r.ch > i) r.ch--; else if (r.ch === i) { r.p = 0; r.ch = Math.min(i, work.chapters.length - 1); }
+          if (r.marks) r.marks = r.marks.filter(m => m.ch !== i).map(m => m.ch > i ? Object.assign({}, m, { ch: m.ch - 1 }) : m);
+        }
+        $('from').max = $('to').max = work.chapters.length;
+        $('from').value = 1; $('to').value = work.chapters.length;
+        work.updated = Date.now();
+        await db.put(work);
+        ghLater(() => pushWork(work));
+        renderProgress();
+      });
+      li.appendChild(x);
+    }
     list.appendChild(li);
   });
   $('fill').style.width = (total ? done / total * 100 : 0) + '%';
