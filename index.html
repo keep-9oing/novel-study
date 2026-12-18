@@ -481,8 +481,12 @@ function parseWork(name, text) {
   if (/\.txt$/i.test(name)) {
     const norm = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     let paras = norm.split(/\n\s*\n/).map(clean).filter(Boolean);
-    // 빈 줄 없이 줄바꿈만으로 문단을 나눈 txt: 줄 단위로 나눈다
-    if (paras.length <= 3 && norm.split('\n').filter(x => x.trim()).length > Math.max(8, paras.length * 4)) paras = norm.split('\n').map(clean).filter(Boolean);
+    // 한 줄이 한 문단인 txt(웹소설 텍본)는 줄 단위로 나눈다. 영어처럼 일정 너비로 줄바꿈된 파일만 덩어리로 둔다.
+    const lines = norm.split('\n').map(x => x.trim()).filter(Boolean);
+    const ascii = (norm.match(/[A-Za-z]/g) || []).length > norm.length * 0.4;
+    const open = lines.filter(x => !/[.!?。！？…”"’'」』）)~—-]$/.test(x)).length / (lines.length || 1);
+    const hardWrapped = ascii && open > 0.5;
+    if (!hardWrapped && lines.length > paras.length) paras = lines.map(clean).filter(Boolean);
     const title = name.replace(/\.txt$/i, '');
     return { title, author: '', chapters: [{ title, paras }] };
   }
