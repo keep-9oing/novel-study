@@ -454,9 +454,35 @@ function infoHtml(w, withSummary) {
   return h;
 }
 
+// 파일 글자 인코딩 자동 판별: UTF-8/UTF-16(BOM) → 아니면 GB18030·Big5·EUC-KR·Shift_JIS 중 가장 자연스러운 것
+async function readText(f) {
+  const buf = await f.arrayBuffer(), u = new Uint8Array(buf);
+  const dec = (enc, fatal) => { try { return new TextDecoder(enc, { fatal: !!fatal }).decode(buf); } catch (e) { return null; } };
+  if (u[0] === 0xEF && u[1] === 0xBB && u[2] === 0xBF) return dec('utf-8');
+  if (u[0] === 0xFF && u[1] === 0xFE) return dec('utf-16le');
+  if (u[0] === 0xFE && u[1] === 0xFF) return dec('utf-16be');
+  const t = dec('utf-8', true);
+  if (t != null) return t;
+  const common = {
+    'gb18030': /[的了是我他她不在一有这你们说就也着]/g, 'big5': /[的了是我他她不在一有這你們說就也著]/g,
+    'euc-kr': /[이다는을의에가고하지그를은로도있서한]/g, 'shift_jis': /[のにはをがでとしたてるいれもな]/g
+  };
+  let best = null, bs = -1;
+  for (const enc of Object.keys(common)) {
+    const d = dec(enc); if (d == null) continue;
+    const m = d.match(common[enc]);
+    const bad = (d.match(/\uFFFD/g) || []).length;
+    const sc = (m ? m.length : 0) - bad * 5;
+    if (sc > bs) { bs = sc; best = d; }
+  }
+  return best != null ? best : (dec('utf-8') || '');
+}
 function parseWork(name, text) {
   if (/\.txt$/i.test(name)) {
-    const paras = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(clean).filter(Boolean);
+    const norm = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    let paras = norm.split(/\n\s*\n/).map(clean).filter(Boolean);
+    // 빈 줄 없이 줄바꿈만으로 문단을 나눈 txt: 줄 단위로 나눈다
+    if (paras.length <= 3 && norm.split('\n').filter(x => x.trim()).length > Math.max(8, paras.length * 4)) paras = norm.split('\n').map(clean).filter(Boolean);
     const title = name.replace(/\.txt$/i, '');
     return { title, author: '', chapters: [{ title, paras }] };
   }
@@ -2318,7 +2344,7 @@ async function appendToWork(files, id) {
   if (!w) return { err: '이어 붙일 책을 찾지 못했어요.' };
   const items = [];
   for (const f of files) {
-    const text = await f.text();
+    const text = await readText(f);
     const m = text.match(/Part\s*(?:<[^>]+>\s*)?(\d+)\s*(?:<\/[^>]+>\s*)?of\b/i);
     items.push({ f, part: m ? +m[1] : null, pw: parseWork(f.name, text) });
   }
@@ -2339,7 +2365,7 @@ async function appendToWork(files, id) {
 async function addSeries(files, title) {
   let items = [];
   for (const f of files) {
-    const text = await f.text();
+    const text = await readText(f);
     const m = text.match(/Part\s*(?:<[^>]+>\s*)?(\d+)\s*(?:<\/[^>]+>\s*)?of\b/i);
     items.push({ f, text, part: m ? +m[1] : null, pw: parseWork(f.name, text) });
   }
@@ -2359,7 +2385,7 @@ async function addSeries(files, title) {
   return { w, isNew: true };
 }
 async function addFile(f) {
-  const text = await f.text();
+  const text = await readText(f);
   const id = await hashText(text);
   let w = await getWork(id);
   if (w) {
