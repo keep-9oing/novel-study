@@ -673,6 +673,12 @@ function isUntrans(src, ko) {
   const han = (k.match(/[\u4e00-\u9fff]/g) || []).length;
   return han >= 6 && han > k.replace(/\s/g, '').length * 0.4;
 }
+// 긴 중국어·일본어 문단이 한두 문장으로 줄거나 엉뚱한 말로 바뀐 경우 (번역문이 원문 글자 수의 45% 미만)
+function isTooShort(src, ko) {
+  const cjk = (String(src || '').match(/[\u3040-\u30ff\u4e00-\u9fff]/g) || []).length;
+  if (cjk < 50) return false;
+  return String(ko || '').replace(/\s/g, '').length < cjk * 0.45;
+}
 // 한글 낱말 안에 영문·외국어 글자가 잘못 섞인 번역(예: '알aug?', '킬monger') 찾기. 원문에 있는 단어·약어(MIT, 180cm)는 정상으로 본다
 function hasGlue(src, ko) {
   const words = new Set(String(src || '').toLowerCase().match(/[a-z\u00c0-\u024f]+/g) || []);
@@ -889,6 +895,14 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
       } catch (e) { if (!(e instanceof Refused)) throw e; }
       bad = bad.filter(i => isUntrans(paras[i], parsed.ko[i]));
       if (bad.length) throw new Refused(`번역되지 않고 원문으로 돌아온 문단 ${bad.length}개`);
+    }
+    const shorts = parsed.ko.map((k, i) => isTooShort(paras[i], k) ? i : -1).filter(i => i >= 0);
+    if (shorts.length) {
+      log(`번역이 원문보다 너무 짧은 문단 ${shorts.length}개 → 그 문단만 다시 요청합니다`, true);
+      try {
+        const R = await translateChunk(step, shorts.map(i => paras[i]), Object.assign({}, ctx, { _redo: true, askSummary: false, prev: [] }), false, canFallback, P);
+        if (R) shorts.forEach((i, j) => { if (R.ko[j] && !isUntrans(paras[i], R.ko[j]) && !hasGlue(paras[i], R.ko[j]) && R.ko[j].length > parsed.ko[i].length) parsed.ko[i] = R.ko[j]; });
+      } catch (e) { if (!(e instanceof Refused)) throw e; }
     }
     const glued = parsed.ko.map((k, i) => hasGlue(paras[i], k) ? i : -1).filter(i => i >= 0);
     if (glued.length) {
@@ -1291,7 +1305,7 @@ function renderRedo() {
     const cs = csOf(ch);
     for (const k of Object.keys(ch.chunks || {})) {
       const c = ch.chunks[k], base = (+k) * cs;
-      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t) || hasGlue(ch.paras[base + i], t)).length;
+      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t) || hasGlue(ch.paras[base + i], t) || isTooShort(ch.paras[base + i], t)).length;
       if (bad) items.push({ ci, k, base, len: (c.ko || []).length, bad });
     }
   });
@@ -2694,7 +2708,7 @@ $('scanUn').addEventListener('click', async () => {
     const cs = csOf(ch);
     for (const k of Object.keys(ch.chunks || {})) {
       const c = ch.chunks[k], base = (+k) * cs;
-      if ((c.ko || []).some((t, i) => isUntrans(ch.paras[base + i], t))) { delete ch.chunks[k]; n++; where.push(`${ci + 1}챕터 ${base + 1}~${base + c.ko.length}문단`); }
+      if ((c.ko || []).some((t, i) => isUntrans(ch.paras[base + i], t) || isTooShort(ch.paras[base + i], t))) { delete ch.chunks[k]; n++; where.push(`${ci + 1}챕터 ${base + 1}~${base + c.ko.length}문단`); }
     }
   });
   if (!n) { log('원문이 그대로 남은 곳이 없어요.'); return; }
