@@ -360,8 +360,10 @@ function setSync(text, bad) { $('sync').textContent = text; $('sync').className 
 /* ---------- AO3 HTML → 챕터/문단 ---------- */
 function parasFrom(el) {
   el.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
-  let out = [...el.querySelectorAll('p')].map(p => clean(p.textContent)).filter(Boolean);
-  if (!out.length) out = (el.textContent || '').split(/\n\s*\n/).map(clean).filter(Boolean);
+  // 중국어(Lofter) 글은 한 <p> 안에서 <br>로 문단을 나누는 일이 많아서, 한자가 많은 덩어리는 줄바꿈마다 문단으로 나눈다
+  const lines = t => { const c = clean(t); return ((c.match(/[\u4e00-\u9fff]/g) || []).length > c.length * 0.3) ? String(t).split(/\n+/).map(clean).filter(Boolean) : [c]; };
+  let out = [...el.querySelectorAll('p')].flatMap(p => lines(p.textContent)).filter(Boolean);
+  if (!out.length) out = (el.textContent || '').split(/\n\s*\n/).flatMap(lines).filter(Boolean);
   return out;
 }
 // 챕터별 요약·노트: "Chapter Summary / Chapter Notes / Chapter End Notes" 제목 바로 뒤의 blockquote.
