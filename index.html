@@ -195,6 +195,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
+<select id="libLang" aria-label="작품 언어" style="width:100%;margin:0 0 6px"><option value="all">모든 언어</option><option value="en">영어 작품</option><option value="zh">중국어 작품</option></select>
 <select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">전체</option><option value="done-unread">안 읽은 작품 (번역 완료)</option><option value="readpct">읽고 있는 작품</option></select>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
@@ -1094,11 +1095,17 @@ const ghRun = fn => new Promise((res, rej) => { ghLater(async () => { try { res(
 let remoteIndex = [], remoteOk = false;
 const chunkCount = ch => Math.ceil(ch.paras.length / csOf(ch));
 const chDone = ch => Object.keys(ch.chunks).length;
+// 작품 원문 언어: 앞쪽 문단에서 한자 비율이 높으면 중국어, 아니면 영어
+function langOf(w) {
+  let z = 0, n = 0;
+  for (const c of w.chapters || []) { for (const p of (c.paras || []).slice(0, 15)) { n++; if (((p.match(/[\u4e00-\u9fff]/g) || []).length) > p.length * 0.3) z++; } if (n >= 30) break; }
+  return n && z > n / 2 ? 'zh' : 'en';
+}
 function entryOf(w) {
   const total = w.chapters.reduce((s, c) => s + chunkCount(c), 0), done = w.chapters.reduce((s, c) => s + chDone(c), 0);
   const alt = w.chapters.reduce((s, c) => s + Object.values(c.chunks).filter(x => x && x.alt).length, 0);
   const inf = w.info || {};
-  return { id: w.id, title: w.title, author: w.author || '', date: inf.updated || inf.published || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0 };
+  return { id: w.id, title: w.title, author: w.author || '', date: inf.updated || inf.published || '', chapters: w.chapters.length, total, done, alt, added: w.added || 0, updated: w.updated || 0, lang: langOf(w) };
 }
 async function pullIndex() {
   const t = await ghGetText('index.json');
@@ -1214,7 +1221,9 @@ async function renderLibrary() {
     else map.set(e.id, Object.assign({}, e, { remote: true }));
   }
   const isDone = e => e.total && e.done >= e.total;
-  const all = [...map.values()].sort((a, b) => (isDone(a) - isDone(b)) || (b.updated || 0) - (a.updated || 0));   // 덜 된 작품이 위, 끝난 작품이 아래
+  let lang = store.get('lib-lang', 'all'); if (!['all', 'en', 'zh'].includes(lang)) lang = 'all'; if ($('libLang').value !== lang) $('libLang').value = lang;
+  const allRaw = [...map.values()].sort((a, b) => (isDone(a) - isDone(b)) || (b.updated || 0) - (a.updated || 0));   // 덜 된 작품이 위, 끝난 작품이 아래
+  const all = lang === 'all' ? allRaw : allRaw.filter(e => (e.lang || 'en') === lang);
   const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
   let view = store.get('lib-view', 'all'); if (!['all', 'done-unread', 'readpct'].includes(view)) view = 'all'; if ($('libView').value !== view) $('libView').value = view;
@@ -1222,7 +1231,7 @@ async function renderLibrary() {
   const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: e => hasRead(e) && !e.finished, 'readpct-low': hasRead };
   const flat = view !== 'all' && !!VF[view];
   const items = flat ? all.filter(VF[view]).sort((a, b) => view === 'readpct' ? (b.readPct || 0) - (a.readPct || 0) : view === 'readpct-low' ? (a.readPct || 0) - (b.readPct || 0) : 0) : all.filter(e => isDone(e) ? !hideDone : !hideTodo);
-  const nStale = ghOn() && remoteOk ? all.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
+  const nStale = ghOn() && remoteOk ? allRaw.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
   { const b = $('pushAll');
     b.classList.toggle('hidden', !ghOn());
     b.dataset.n = nStale;
@@ -2742,6 +2751,7 @@ $('pushAll').addEventListener('click', async () => {
   } catch (e) { log(e.message, true); }
   finally { b.disabled = false; renderLibrary(); }
 });
+$('libLang').addEventListener('change', () => { store.set('lib-lang', $('libLang').value); renderLibrary(); });
 $('libView').addEventListener('change', () => { store.set('lib-view', $('libView').value); renderLibrary(); });
 $('libDone').addEventListener('click', () => { store.set('lib-hide-done', store.get('lib-hide-done', '1') === '1' ? '0' : '1'); renderLibrary(); });
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
