@@ -480,6 +480,9 @@ async function readText(f) {
   }
   return best != null ? best : (dec('utf-8') || '');
 }
+// 새로 올리는 작품 제목은 '제목-작가' 형식 (이미 작가 이름이 들어 있으면 그대로)
+const withAuthor = (t, a) => (a && !String(t).includes(a)) ? `${t}-${a}` : t;
+const bareOf = pw => (pw.author && String(pw.title).endsWith('-' + pw.author)) ? pw.title.slice(0, -(pw.author.length + 1)) : pw.title;
 function parseWork(name, text) {
   if (/\.txt$/i.test(name)) {
     const norm = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -510,7 +513,7 @@ function parseWork(name, text) {
     const t = headingFor(b, root) || (bodies.length > 1 ? `Chapter ${i + 1}` : title);
     chapters.push(Object.keys(cnotes[i]).length ? { title: t, paras, notes: cnotes[i] } : { title: t, paras });
   });
-  return { title, author, chapters, info: parseInfo(doc), notesV: 1 };
+  return { title: withAuthor(title, author), author, chapters, info: parseInfo(doc), notesV: 1 };
 }
 
 /* ---------- 용어집 ---------- */
@@ -2389,7 +2392,7 @@ async function appendToWork(files, id) {
   for (const { pw } of items) for (const c of pw.chapters) {
     if (have.has(sig(c))) { skipped++; continue; }
     have.add(sig(c));
-    w.chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(pw.title) ? `${pw.title} · ${c.title}` : c.title, chunks: {} }));
+    w.chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(bareOf(pw)) ? `${bareOf(pw)} · ${c.title}` : c.title, chunks: {} }));
     added++;
   }
   if (added) { w.updated = Date.now(); await db.put(w); ghLater(() => pushWork(w)); }
@@ -2409,10 +2412,10 @@ async function addSeries(files, title) {
   if (w) return { w, isNew: false };
   const chapters = [];
   const first = items[0].pw;
-  for (const { pw } of items) pw.chapters.forEach(c => chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(pw.title) ? `${pw.title} · ${c.title}` : c.title, chunks: {} })));
+  for (const { pw } of items) pw.chapters.forEach(c => chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(bareOf(pw)) ? `${bareOf(pw)} · ${c.title}` : c.title, chunks: {} })));
   if (!chapters.length) return { w: null };
   const ser = ((first.info && first.info.tags.find(t => /^series$/i.test(t[0]))) || [])[1] || '';
-  w = { id, title: title || ser || first.title || items[0].f.name, author: first.author || '', chapters, info: first.info, notesV: 1, fileName: items[0].f.name, glossText: '', added: Date.now(), updated: Date.now() };
+  w = { id, title: title || (ser ? withAuthor(ser, first.author) : '') || first.title || items[0].f.name, author: first.author || '', chapters, info: first.info, notesV: 1, fileName: items[0].f.name, glossText: '', added: Date.now(), updated: Date.now() };
   await db.put(w);
   ghLater(() => pushWork(w));
   return { w, isNew: true };
