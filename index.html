@@ -1180,6 +1180,10 @@ async function syncNow() {
   for (const w of await db.all()) {
     const r = remoteIndex.find(e => e.id === w.id);
     if (!r || (w.updated || 0) > (r.updated || 0)) await pushWork(w);
+    // GitHub에 더 새로운 본이 있고 이 기기에 안 올린 변경이 없으면 내려받는다 (다른 기기·서버에서 고친 작품)
+    else if (r && (r.updated || 0) > (w.updated || 0) && w.synced === w.updated && !running) {
+      try { setSync(`GitHub에서 불러오는 중… ${w.title}`); await fetchWork(w.id); } catch (e) { setSync('불러오기 실패: ' + e.message, true); }
+    }
   }
   setSync(`동기화됨 ${hhmm()}`);
   renderLibrary();
