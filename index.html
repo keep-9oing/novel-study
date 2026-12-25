@@ -195,7 +195,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
-<select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">전체</option><option value="done-unread">안 읽은 작품 (번역 완료)</option><option value="readpct">읽고 있는 작품</option><option value="mark-done">다 읽은 작품 (내가 표시)</option></select>
+<select id="libView" aria-label="읽기 상태" style="width:100%;margin:0 0 6px"><option value="all">읽기 상태: 전체</option><option value="unread">안 읽음</option><option value="reading">읽는 중</option><option value="done">다 읽음</option></select>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 6px">
 <select id="libLang" aria-label="작품 언어"><option value="all">모든 언어</option></select>
 <select id="libStatus" aria-label="번역 상태"><option value="all">번역 전체</option><option value="done">번역 완료</option><option value="todo">번역 미완료</option></select>
@@ -1268,9 +1268,10 @@ async function renderLibrary() {
   const all = allRaw.filter(e => (lang === 'all' || (e.lang || 'en') === lang) && (stat === 'all' || (stat === 'done' ? isDone(e) : !isDone(e))) && (rate === 'all' || (e.rating || 'none') === rate));
   const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
-  let view = store.get('lib-view', 'all'); if (!['all', 'done-unread', 'readpct', 'mark-done'].includes(view)) view = 'all'; if ($('libView').value !== view) $('libView').value = view;
+  let view = store.get('lib-view', 'all'); view = { 'done-unread': 'unread', readpct: 'reading', 'mark-done': 'done' }[view] || view; if (!['all', 'unread', 'reading', 'done'].includes(view)) view = 'all'; if ($('libView').value !== view) $('libView').value = view;
   const hasRead = e => e.rstat ? true : !!(e.reading && e.reading.ch != null && (e.reading.ch > 0 || (e.reading.p || 0) >= 5));   // 열어만 보고 닫은 건 '안 읽음' (첫 챕터 5문단 미만)
-  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: e => e.rstat ? e.rstat === 'reading' : (hasRead(e) && !e.finished), 'mark-done': e => e.rstat === 'done', 'readpct-low': hasRead };
+  const readState = e => e.rstat || (e.finished ? 'done' : hasRead(e) ? 'reading' : 'unread');   // 직접 표시한 게 있으면 그것, 없으면 읽은 위치로 자동 판별
+  const VF = { unread: e => readState(e) === 'unread', reading: e => readState(e) === 'reading', done: e => readState(e) === 'done' };
   const custom = lang !== 'all' || stat !== 'all' || rate !== 'all' || sortK !== 'recent';
   const viewOn = view !== 'all' && !!VF[view];
   const flat = viewOn || custom;
@@ -1278,7 +1279,7 @@ async function renderLibrary() {
   let items;
   if (flat) {
     items = all.filter(viewOn ? VF[view] : () => true);
-    if (view === 'readpct') items.sort((a, b) => (b.readPct || 0) - (a.readPct || 0));
+    if (view === 'reading' && sortK === 'recent') items.sort((a, b) => (b.readPct || 0) - (a.readPct || 0));
     else if (sortK !== 'recent') items.sort(cmp[sortK]);
   } else items = all.filter(e => isDone(e) ? !hideDone : !hideTodo);
   const nStale = ghOn() && remoteOk ? allRaw.filter(e => e.local && (!e.remote || (e.remoteUpdated || 0) < (e.updated || 0))).length : 0;
