@@ -480,9 +480,9 @@ async function readText(f) {
   }
   return best != null ? best : (dec('utf-8') || '');
 }
-// 새로 올리는 작품 제목은 '제목-작가' 형식 (이미 작가 이름이 들어 있으면 그대로)
-const withAuthor = (t, a) => (a && !String(t).includes(a)) ? `${t}-${a}` : t;
-const bareOf = pw => (pw.author && String(pw.title).endsWith('-' + pw.author)) ? pw.title.slice(0, -(pw.author.length + 1)) : pw.title;
+// 새로 올리는 작품 제목은 '[작가] 제목' 형식 (이미 작가 이름이 들어 있으면 그대로)
+const withAuthor = (t, a) => (a && !String(t).includes(a)) ? `[${a}] ${t}` : t;
+const bareOf = pw => (pw.author && String(pw.title).startsWith(`[${pw.author}] `)) ? pw.title.slice(pw.author.length + 3) : pw.title;
 function parseWork(name, text) {
   if (/\.txt$/i.test(name)) {
     const norm = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -2344,7 +2344,7 @@ ${items.map(it => `<item id="${it.id}" href="${it.href}" media-type="application
 <spine toc="ncx">${items.map(it => `<itemref idref="${it.id}"/>`).join('')}</spine>
 </package>`);
   const data = await zip.generateAsync({ type, mimeType: 'application/epub+zip', compression: 'DEFLATE' });
-  const name = (work.title.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
+  const name = (work.title.replace(/[^\p{L}\p{N} _\-\[\]]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'novel') + (withKo ? '' : '_en') + '.epub';
   return { data, name };
 }
 async function buildEpub() {
