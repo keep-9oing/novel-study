@@ -199,15 +199,16 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <select id="libLang" aria-label="작품 언어"><option value="all">모든 언어</option></select>
 <select id="libStatus" aria-label="번역 상태"><option value="all">번역 전체</option><option value="done">번역 완료</option><option value="todo">번역 미완료</option></select>
 <select id="libRating" aria-label="등급"><option value="all">모든 등급</option><option value="G">G 전체 이용가</option><option value="T">T 청소년 이상</option><option value="M">M 성인 (Mature)</option><option value="E">E 노골적 (Explicit)</option><option value="NR">등급 미지정 (Not Rated)</option><option value="none">등급 정보 없음</option></select>
-<select id="libSort" aria-label="정렬"><option value="recent">정렬: 최근 업데이트</option><option value="author">작가 이름순</option><option value="pub-desc">작성일 최신순</option><option value="pub-asc">작성일 오래된순</option><option value="words-desc">분량 많은순</option></select>
+<select id="libSort" aria-label="정렬"><option value="recent">정렬: 최근 업데이트</option><option value="last-read">마지막으로 읽은 순</option><option value="author">작가 이름순</option><option value="pub-desc">작성일 최신순</option><option value="pub-asc">작성일 오래된순</option><option value="words-desc">분량 많은순</option></select>
 </div>
-<select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">전체</option><option value="done-unread">안 읽은 작품 (번역 완료)</option><option value="readpct">읽고 있는 작품</option></select>
+<select id="libView" aria-label="서재 보기 방식" style="width:100%;margin:0 0 6px"><option value="all">전체</option><option value="done-unread">안 읽은 작품 (번역 완료)</option><option value="readpct">읽고 있는 작품</option><option value="mark-done">다 읽은 작품 (내가 표시)</option></select>
 <ul class="lib" id="lib"></ul>
 <p class="empty hidden" id="libEmpty">아직 작품이 없습니다. 아래에서 AO3 작품을 추가하세요.</p>
 </section>
 
 <section class="card hidden" id="workCard">
 <h2><span id="wTitle"></span><button class="sm" id="wClose" type="button">닫기</button></h2>
+<div class="row" style="margin:0 0 6px"><button class="sm" id="wRead" type="button">읽기 표시</button></div>
 <p class="meta" id="wMeta"></p>
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
@@ -272,6 +273,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <button class="sm" id="rSmall" type="button" aria-label="글자 작게">가-</button>
 <button class="sm" id="rBig" type="button" aria-label="글자 크게">가+</button>
 <button class="sm" id="rMarkBtn" type="button">책갈피</button>
+<button class="sm" id="rRead" type="button">읽기 표시</button>
 <button class="sm" id="rHide" type="button">메뉴 숨기기</button>
 </div>
 <div id="rStat" class="rstat"><span id="rStatT" role="status"></span><button class="sm" id="rGo" type="button">번역 이어서</button><button class="sm" id="rStop" type="button" disabled>중지</button></div>
@@ -1244,7 +1246,7 @@ async function renderLibrary() {
     w.chapters.forEach((c, i) => { tot += c.paras.length; if (i < r.ch) before += c.paras.length; });
     return tot ? Math.min(100, Math.round((before + (r.p || 0)) / tot * 100)) : null;
   };
-  for (const w of local) map.set(w.id, Object.assign(entryOf(w), { local: true, reading: w.reading, readPct: readPctOf(w), finished: finishedOf(w) }));
+  for (const w of local) map.set(w.id, Object.assign(entryOf(w), { local: true, reading: w.reading, readPct: readPctOf(w), finished: finishedOf(w), rstat: (w.reading && w.reading.status) || '' }));
   for (const e of remoteIndex) {
     const m = map.get(e.id);
     if (m) { m.remote = true; m.remoteUpdated = e.updated || 0; }
@@ -1260,17 +1262,17 @@ async function renderLibrary() {
   let lang = store.get('lib-lang', 'all'); if (lang !== 'all' && !langCount[lang]) lang = 'all'; if ($('libLang').value !== lang) $('libLang').value = lang;
   let stat = store.get('lib-status', 'all'); if (!['all', 'done', 'todo'].includes(stat)) stat = 'all'; if ($('libStatus').value !== stat) $('libStatus').value = stat;
   let rate = store.get('lib-rating', 'all'); if (!['all', 'G', 'T', 'M', 'E', 'NR', 'none'].includes(rate)) rate = 'all'; if ($('libRating').value !== rate) $('libRating').value = rate;
-  let sortK = store.get('lib-sort', 'recent'); if (!['recent', 'author', 'pub-desc', 'pub-asc', 'words-desc'].includes(sortK)) sortK = 'recent'; if ($('libSort').value !== sortK) $('libSort').value = sortK;
+  let sortK = store.get('lib-sort', 'recent'); if (!['recent', 'last-read', 'author', 'pub-desc', 'pub-asc', 'words-desc'].includes(sortK)) sortK = 'recent'; if ($('libSort').value !== sortK) $('libSort').value = sortK;
   const all = allRaw.filter(e => (lang === 'all' || (e.lang || 'en') === lang) && (stat === 'all' || (stat === 'done' ? isDone(e) : !isDone(e))) && (rate === 'all' || (e.rating || 'none') === rate));
   const nDone = all.filter(isDone).length, hideDone = store.get('lib-hide-done', '1') === '1';
   const hideTodo = store.get('lib-hide-todo', '0') === '1';
-  let view = store.get('lib-view', 'all'); if (!['all', 'done-unread', 'readpct'].includes(view)) view = 'all'; if ($('libView').value !== view) $('libView').value = view;
-  const hasRead = e => !!(e.reading && e.reading.ch != null && (e.reading.ch > 0 || (e.reading.p || 0) >= 5));   // 열어만 보고 닫은 건 '안 읽음' (첫 챕터 5문단 미만)
-  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: e => hasRead(e) && !e.finished, 'readpct-low': hasRead };
+  let view = store.get('lib-view', 'all'); if (!['all', 'done-unread', 'readpct', 'mark-done'].includes(view)) view = 'all'; if ($('libView').value !== view) $('libView').value = view;
+  const hasRead = e => e.rstat ? true : !!(e.reading && e.reading.ch != null && (e.reading.ch > 0 || (e.reading.p || 0) >= 5));   // 열어만 보고 닫은 건 '안 읽음' (첫 챕터 5문단 미만)
+  const VF = { done: isDone, 'done-unread': e => isDone(e) && !hasRead(e), 'done-read': e => isDone(e) && hasRead(e), unread: e => !hasRead(e), read: hasRead, readpct: e => e.rstat ? e.rstat === 'reading' : (hasRead(e) && !e.finished), 'mark-done': e => e.rstat === 'done', 'readpct-low': hasRead };
   const custom = lang !== 'all' || stat !== 'all' || rate !== 'all' || sortK !== 'recent';
   const viewOn = view !== 'all' && !!VF[view];
   const flat = viewOn || custom;
-  const cmp = { author: (a, b) => String(a.author || '\uffff').localeCompare(String(b.author || '\uffff'), 'ko') || String(a.title).localeCompare(String(b.title), 'ko'), 'pub-desc': (a, b) => String(b.pub || '').localeCompare(String(a.pub || '')), 'pub-asc': (a, b) => String(a.pub || '9999').localeCompare(String(b.pub || '9999')), 'words-desc': (a, b) => (b.words || 0) - (a.words || 0) };
+  const cmp = { 'last-read': (a, b) => ((b.reading && b.reading.updated) || 0) - ((a.reading && a.reading.updated) || 0), author: (a, b) => String(a.author || '\uffff').localeCompare(String(b.author || '\uffff'), 'ko') || String(a.title).localeCompare(String(b.title), 'ko'), 'pub-desc': (a, b) => String(b.pub || '').localeCompare(String(a.pub || '')), 'pub-asc': (a, b) => String(a.pub || '9999').localeCompare(String(b.pub || '9999')), 'words-desc': (a, b) => (b.words || 0) - (a.words || 0) };
   let items;
   if (flat) {
     items = all.filter(viewOn ? VF[view] : () => true);
@@ -1309,7 +1311,7 @@ async function renderLibrary() {
     const pos = (it.reading && it.reading.ch != null ? ` · 독서 ${it.readPct != null ? it.readPct + '%' : ''} (${it.reading.ch + 1}장)` : '');
     const stale = ghOn() && remoteOk && it.local && (!it.remote || (it.remoteUpdated || 0) < (it.updated || 0));
     const tag = stale ? '<span class="tag" style="background:#fde2e2;color:#b42318">GitHub에 최신이 안 올라감</span>' : it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
-    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${tag}</div>
+    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${it.rstat === 'reading' ? ' · 📖 읽는 중' : it.rstat === 'done' ? ' · ✅ 다 읽음' : ''}${tag}</div>
 <div class="lb"><button class="sm pri" type="button" data-a="read">읽기</button><button class="sm" type="button" data-a="open">번역·관리</button><button class="sm" type="button" data-a="del">삭제</button></div>`;
     li.querySelector('.lt').textContent = it.title;
     li.addEventListener('click', async e => {
@@ -1342,6 +1344,7 @@ async function renderLibrary() {
 /* ---------- 작품 화면 / 번역 ---------- */
 function showWork() {
   $('workCard').classList.remove('hidden');
+  try { refreshReadBtn(); } catch (e) {}
   try { if (!(history.state && history.state.v)) history.pushState({ v: 'work' }, ''); } catch (e) {}
   $('wTitle').textContent = work.title;
   const words = work.chapters.reduce((s, c) => s + c.paras.join(' ').split(' ').length, 0);
@@ -1822,6 +1825,26 @@ function currentPara() {
   for (const el of box.querySelectorAll('.rp')) if (el.offsetTop + el.offsetHeight > top + 4) return +el.dataset.i;
   return 0;
 }
+// 읽기 표시: 자동 → 📖 읽는 중 → ✅ 다 읽음 → 자동 (직접 눌러서 정함. 나중에 '마지막으로 읽은 것'을 찾을 때 쓴다)
+const READ_LBL = { '': '읽기 표시: 자동', reading: '📖 읽는 중', done: '✅ 다 읽음' };
+function refreshReadBtn() {
+  const st = (work && work.reading && work.reading.status) || '';
+  for (const id of ['rRead', 'wRead']) { const b = $(id); if (b) b.textContent = READ_LBL[st]; }
+}
+function cycleReadStatus() {
+  if (!work) return;
+  const r = work.reading = work.reading || { marks: [] };
+  const next = { '': 'reading', reading: 'done', done: '' }[r.status || ''];
+  if (next) r.status = next; else delete r.status;
+  r.updated = Date.now();
+  refreshReadBtn();
+  db.put(work).catch(() => {});
+  const w = work;
+  clearTimeout(rPushT);
+  ghLater(() => pushProgress(w));
+  try { toast(READ_LBL[next || '']); } catch (e) {}
+}
+document.addEventListener('click', e => { if (e.target && (e.target.id === 'rRead' || e.target.id === 'wRead')) cycleReadStatus(); });
 function savePos(force) {
   if (!work) return;
   const r = work.reading = work.reading || { marks: [] };
@@ -1863,6 +1886,7 @@ function openReader() {
   $('reader').classList.remove('hidden');
   try { if (!(history.state && history.state.v === 'reader')) history.pushState({ v: 'reader' }, ''); } catch (e) {}
   try { updateReaderStat(); } catch (e) {}
+  try { refreshReadBtn(); } catch (e) {}
   document.body.style.overflow = 'hidden';
   renderChapter(Math.min(pos.ch || 0, work.chapters.length - 1), pos.p || 0);
 }
