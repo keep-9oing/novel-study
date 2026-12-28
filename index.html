@@ -559,7 +559,7 @@ function buildPrompt(paras, ctx, withVocab) {
 
 [형식 규칙]
 1. 원문은 "1"~"${n}" 번호가 붙은 문단이야. "ko"는 같은 번호를 키로 하는 객체이고, 번호마다 그 문단의 번역 하나만 넣어. 문단 하나를 두 개로 쪼개거나 두 문단을 합치거나 빼먹지 마(문단 안에서 문장을 끊는 건 괜찮아).
-2. 번역문만 써. 설명, 주석, 머리말은 쓰지 마. 문단 안의 줄바꿈과 따옴표는 유지해.
+2. 번역문만 써. 설명, 주석, 머리말은 쓰지 마. 문단 안의 줄바꿈은 유지하고, 원문의 대사는 따옴표(“ ”)를 그대로 붙여서 써. 따옴표를 빼고 지문처럼 풀어 쓰지 마.
 3. "names": 이번에 새로 나온 인물 이름·지명·고유명사·호칭·별명을 "원문 = 한국어 표기" 문자열로 하나씩. 이미 이름표에 있는 건 쓰지 마. 새로 나온 게 없으면 [].
 ${vocabRule}
 
@@ -691,6 +691,11 @@ function isTooShort(src, ko) {
   const cjk = (String(src || '').match(/[\u3040-\u30ff\u4e00-\u9fff]/g) || []).length;
   if (cjk < 50) return false;
   return String(ko || '').replace(/\s/g, '').length < cjk * 0.45;
+}
+// 원문에는 큰따옴표 대사가 있는데 번역문에는 따옴표가 하나도 없는 경우 (대사와 지문이 섞여 읽기 어려워진다)
+function isNoQuote(src, ko) {
+  if (!/[“"「『][^”"」』]{4,}[”"」』]/.test(String(src || ''))) return false;
+  return !/[“”"「」『』]/.test(String(ko || ''));
 }
 // 한글 낱말 안에 영문·외국어 글자가 잘못 섞인 번역(예: '알aug?', '킬monger') 찾기. 원문에 있는 단어·약어(MIT, 180cm)는 정상으로 본다
 function hasGlue(src, ko) {
@@ -915,6 +920,14 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
       try {
         const R = await translateChunk(step, shorts.map(i => paras[i]), Object.assign({}, ctx, { _redo: true, askSummary: false, prev: [] }), false, canFallback, P);
         if (R) shorts.forEach((i, j) => { if (R.ko[j] && !isUntrans(paras[i], R.ko[j]) && !hasGlue(paras[i], R.ko[j]) && R.ko[j].length > parsed.ko[i].length) parsed.ko[i] = R.ko[j]; });
+      } catch (e) { if (!(e instanceof Refused)) throw e; }
+    }
+    const noq = parsed.ko.map((k, i) => isNoQuote(paras[i], k) ? i : -1).filter(i => i >= 0);
+    if (noq.length) {
+      log(`대사 따옴표가 빠진 문단 ${noq.length}개 → 그 문단만 다시 요청합니다`, true);
+      try {
+        const R = await translateChunk(step, noq.map(i => paras[i]), Object.assign({}, ctx, { _redo: true, askSummary: false, prev: [] }), false, canFallback, P);
+        if (R) noq.forEach((i, j) => { if (R.ko[j] && !isNoQuote(paras[i], R.ko[j]) && !isUntrans(paras[i], R.ko[j]) && !hasGlue(paras[i], R.ko[j]) && !isTooShort(paras[i], R.ko[j])) parsed.ko[i] = R.ko[j]; });
       } catch (e) { if (!(e instanceof Refused)) throw e; }
     }
     const glued = parsed.ko.map((k, i) => hasGlue(paras[i], k) ? i : -1).filter(i => i >= 0);
@@ -1372,7 +1385,7 @@ function renderRedo() {
     const cs = csOf(ch);
     for (const k of Object.keys(ch.chunks || {})) {
       const c = ch.chunks[k], base = (+k) * cs;
-      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t) || hasGlue(ch.paras[base + i], t) || isTooShort(ch.paras[base + i], t)).length;
+      const bad = (c.ko || []).filter((t, i) => isUntrans(ch.paras[base + i], t) || hasGlue(ch.paras[base + i], t) || isTooShort(ch.paras[base + i], t) || isNoQuote(ch.paras[base + i], t)).length;
       if (bad) items.push({ ci, k, base, len: (c.ko || []).length, bad });
     }
   });
@@ -2796,7 +2809,7 @@ $('scanUn').addEventListener('click', async () => {
     const cs = csOf(ch);
     for (const k of Object.keys(ch.chunks || {})) {
       const c = ch.chunks[k], base = (+k) * cs;
-      if ((c.ko || []).some((t, i) => isUntrans(ch.paras[base + i], t) || isTooShort(ch.paras[base + i], t))) { delete ch.chunks[k]; n++; where.push(`${ci + 1}챕터 ${base + 1}~${base + c.ko.length}문단`); }
+      if ((c.ko || []).some((t, i) => isUntrans(ch.paras[base + i], t) || isTooShort(ch.paras[base + i], t) || isNoQuote(ch.paras[base + i], t))) { delete ch.chunks[k]; n++; where.push(`${ci + 1}챕터 ${base + 1}~${base + c.ko.length}문단`); }
     }
   });
   if (!n) { log('원문이 그대로 남은 곳이 없어요.'); return; }
