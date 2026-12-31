@@ -296,7 +296,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_FALLBACK = '자동';
 const OLD_FALLBACK = 'gemini-flash-lite-latest, gemini-2.5-flash-lite';
-const CHUNK = 20;           // 새로 번역하는 챕터의 한 번에 보내는 문단 수
+const CHUNK = 30;           // 새로 번역하는 챕터의 한 번에 보내는 문단 수
 const LEGACY_CHUNK = 8;     // 예전에 8문단씩 번역하다 만 챕터는 그대로 8
 const csOf = ch => ch.cs || (Object.keys(ch.chunks || {}).length ? LEGACY_CHUNK : CHUNK);
 const GAP_MS = 7000;        // 무료 등급 호출 간격
