@@ -300,6 +300,14 @@ const CHUNK = 20;           // 새로 번역하는 챕터의 한 번에 보내�
 const LEGACY_CHUNK = 8;     // 예전에 8문단씩 번역하다 만 챕터는 그대로 8
 const csOf = ch => ch.cs || (Object.keys(ch.chunks || {}).length ? LEGACY_CHUNK : CHUNK);
 const GAP_MS = 7000;        // 무료 등급 호출 간격
+const lastReq = {};         // 무료 Gemini 키·모델별 마지막 요청 시각 (분당 5회 한도 지키기용)
+async function freeGate(step) {
+  if (step.p !== 'gemini' || step.paid) return;
+  const key = step.k + '|' + step.m, gap = /lite/i.test(step.m) ? 4500 : 12500;   // flash 5회/분, flash-lite 15회/분
+  const wait = (lastReq[key] || 0) + gap - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastReq[key] = Date.now();
+}
 const MAX_TRY = 5;
 const $ = id => document.getElementById(id);
 const store = {
@@ -847,6 +855,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
   const req = buildRequest(step, buildPrompt(paras, ctx, withVocab));
   for (let a = 1; a <= MAX_TRY; a++) {
     if (stopReq) return null;
+    await freeGate(step);
     let res, parsed = null;
     try {
       res = await fetch(req.url, req.init);
