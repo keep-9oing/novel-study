@@ -646,7 +646,7 @@ function planAdvance(P, e) {
   P.pi++;
 }
 function planHome(P) { if (P.retryAt != null && Date.now() > P.coolUntil) { P.pi = P.retryAt; P.retryAt = null; } }
-class Blocked extends Error {}
+class Blocked extends Error { constructor(m, hard) { super(m); this.hard = !!hard; } }   // hard = 같은 요청을 다시 보내도 똑같이 막히는 차단
 class Refused extends Error {}   // 이 엔진이 내용 때문에 번역을 거절 → 이 부분만 다른 엔진으로
 /* ---------- 번역 엔진: Gemini · GPT · Claude ---------- */
 // 키 앞부분으로 어느 회사 키인지 알아본다
@@ -807,7 +807,10 @@ function replyOf(step, data) {
     return { text: (data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), tin: u.input_tokens || 0, tout: u.output_tokens || 0 };
   }
   const cand = (data.candidates || [])[0];
-  if (!cand || !cand.content) throw new Blocked(`응답이 차단됨 (${(data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || '사유 없음'})`);
+  if (!cand || !cand.content) {
+    const why = (data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || '사유 없음';
+    throw new Blocked(`응답이 차단됨 (${why})`, /PROHIBITED|BLOCKLIST|SPII|IMAGE_/i.test(why));   // 이 계열은 우연이 아니라 내용 때문이라 재시도하면 요청만 낭비된다
+  }
   const u = data.usageMetadata || {};
   return { text: (cand.content.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''), tin: u.promptTokenCount || 0, tout: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) };
 }
@@ -893,7 +896,7 @@ async function translateChunk(step, paras, ctx, withVocab, canFallback, P) {
         return { ko: [...A.ko, ...B.ko], vocab, names: [...A.names, ...B.names], card: A.card || B.card, summary: B.summary || A.summary };
       };
       // Gemini 차단은 가끔 우연이라 한 번 더, GPT·Claude 거절은 바로. 그래도 막히면 반으로 나눠 걸리는 부분만 골라낸다
-      if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' ? 2 : 1)) {
+      if (e instanceof Blocked && ++blocked >= (step.p === 'gemini' && !e.hard ? 2 : 1)) {
         if (paras.length > 1) return await splitRun('안전 검사에 걸려', true);
         throw new Refused(e.message);
       }
