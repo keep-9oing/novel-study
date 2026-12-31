@@ -745,6 +745,7 @@ function parseKo(raw, paras) {
         if (m) rows.push([m[1], m[2].replace(/^"|"$/g, '').replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\')]);
       }
       if (rows.length === paras.length && rows.every((r, i) => r[0] === String(i + 1))) k = Object.fromEntries(rows);
+      else if (!/[{\[]/.test(raw)) throw new Blocked('번역 대신 설명으로 답함: ' + raw.slice(0, 40).replace(/\s+/g, ' '));   // JSON이 전혀 없는 글 = 모델이 거절·설명으로 답한 것
       else throw e;
     }
     obj = { ko: k, vocab: grabJson(raw, 'vocab') || salvageVocab(raw), names: grabJson(raw, 'names') || [] };
