@@ -151,6 +151,8 @@ html:has(#reader:not(.hidden)),html:has(#reader:not(.hidden)) body{overscroll-be
 .rtext{-webkit-tap-highlight-color:transparent}
 mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;padding:0 2px}
 .rtext .en.pressing{-webkit-user-select:none;user-select:none}
+.gtop{position:fixed;right:14px;bottom:18px;width:44px;height:44px;border-radius:50%;border:1px solid #9994;background:#fffe;color:#333;font-size:18px;display:none;z-index:40;box-shadow:0 2px 8px #0003;padding:0}
+.gtop.on{display:block}
 </style>
 </head>
 <body>
@@ -286,6 +288,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <div id="rMarks" class="rmarks hidden"></div>
 <article id="rText" class="rtext"></article>
 <div class="rnav"><button id="rUp" type="button">▲ 이전 화면</button><button id="rDown" type="button">다음 화면 ▼</button></div>
+<button id="gTop" class="gtop" type="button" aria-label="맨 위로">▲</button>
 <button id="rTop" class="rtop" type="button" aria-label="맨 위로">▲</button>
 <div id="rPop" class="rpop hidden" role="status"></div>
 <div id="rRedo" class="rredo hidden">
@@ -3033,6 +3036,13 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 renderLibrary();
 ghLater(syncNow);
 }
+// 홈·번역관리 화면 맨 위로 버튼
+(function(){
+  const b=$('gTop');
+  const upd=()=>{ const rd=document.getElementById('reader'); const inReader=rd && !rd.classList.contains('hidden'); b.classList.toggle('on', window.scrollY>400 && !inReader); };
+  window.addEventListener('scroll',upd,{passive:true});
+  b.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
+})();
 </script>
 </body>
 </html>
