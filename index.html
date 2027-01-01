@@ -3045,7 +3045,7 @@ ghLater(syncNow);
 }
 // 홈·번역관리 화면 맨 위로 버튼
 (function(){
-  const b=$('gTop');
+  const b=document.getElementById('gTop');
   const upd=()=>{ const rd=document.getElementById('reader'); const inReader=rd && !rd.classList.contains('hidden'); b.classList.toggle('on', window.scrollY>400 && !inReader); };
   window.addEventListener('scroll',upd,{passive:true});
   b.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
