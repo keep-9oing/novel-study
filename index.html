@@ -210,6 +210,10 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <h2><span id="wTitle"></span><button class="sm" id="wClose" type="button">닫기</button></h2>
 <div class="row" style="margin:0 0 6px"><button class="sm" id="wRead" type="button">읽기 표시</button></div>
 <p class="meta" id="wMeta"></p>
+<details id="wEditBox" style="margin:.4em 0"><summary style="cursor:pointer;font-weight:600;min-height:36px">✏️ 제목·작가 고치기 (시리즈로 바뀐 작품 등)</summary>
+<label for="wEditTitle">제목 (작가 이름 빼고)</label><input id="wEditTitle" type="text" autocomplete="off" style="margin:.3em 0">
+<label for="wEditAuthor">작가</label><input id="wEditAuthor" type="text" autocomplete="off" style="margin:.3em 0">
+<div class="row"><button id="wEditSave" type="button">저장</button></div></details>
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
 <label class="file" style="margin:.4em 0">📚 이 책에 시리즈 새 편 이어 붙이기 (HTML 여러 개 가능)<input id="wAppend" type="file" multiple accept=".html,.htm,.txt,text/html,text/plain"></label>
@@ -1377,6 +1381,7 @@ function showWork() {
   try { refreshReadBtn(); } catch (e) {}
   try { if (!(history.state && history.state.v)) history.pushState({ v: 'work' }, ''); } catch (e) {}
   $('wTitle').textContent = work.title;
+  $('wEditTitle').value = bareOf(work); $('wEditAuthor').value = work.author || '';
   const words = work.chapters.reduce((s, c) => s + c.paras.join(' ').split(' ').length, 0);
   const inf = work.info || {};
   $('wMeta').textContent = [work.author, inf.updated || inf.published ? `${inf.updated ? '업데이트' : '게시'} ${inf.updated || inf.published}` : '', `${work.chapters.length}챕터`, `약 ${words.toLocaleString()}단어`].filter(Boolean).join(' · ');
@@ -2586,6 +2591,20 @@ $('file').addEventListener('change', async () => {
   }
 });
 
+// 제목·작가 고치기 (처음엔 단편이었다가 시리즈로 바뀐 작품 등)
+$('wEditSave').addEventListener('click', async () => {
+  if (!work) return;
+  if (running) { log('번역이 돌아가는 중에는 제목을 고칠 수 없어요. 중지한 뒤에 눌러주세요.', true); return; }
+  const t = clean($('wEditTitle').value), a = clean($('wEditAuthor').value);
+  if (!t) { log('제목을 비울 수 없어요.', true); return; }
+  work.author = a;
+  work.title = a ? `[${a}] ${t}` : t;
+  work.updated = Date.now();
+  await db.put(work);
+  ghLater(() => pushWork(work));
+  renderLibrary(); showWork();
+  log(`제목을 "${work.title}"(으)로 바꿨어요.`);
+});
 // 작품 화면에서 바로 이 책에 새 편(시리즈 다음 편) 이어 붙이기
 $('wAppend').addEventListener('change', async () => {
   const files = [...$('wAppend').files];
