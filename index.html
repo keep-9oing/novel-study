@@ -212,6 +212,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <p class="meta" id="wMeta"></p>
 <details id="wInfoBox"><summary style="cursor:pointer;font-weight:600;min-height:36px">작품 정보 (태그·요약)</summary><div id="wInfo"></div></details>
 <div class="row"><button class="pri" id="readBtn" type="button">읽기</button><button id="start" type="button">번역 시작</button><button id="stop" type="button" disabled>중지</button></div>
+<label class="file" style="margin:.4em 0">📚 이 책에 시리즈 새 편 이어 붙이기 (HTML 여러 개 가능)<input id="wAppend" type="file" multiple accept=".html,.htm,.txt,text/html,text/plain"></label>
 <div class="row"><button id="rewipe" type="button">선택한 챕터 번역 지우고 다시 번역</button></div>
 <div class="row"><button id="scanUn" type="button">원문 남은 곳 찾아 되돌리기</button></div>
 <details id="frBox" style="margin:.4em 0"><summary style="cursor:pointer;font-weight:600;min-height:36px">번역문 찾아 바꾸기 (이 작품 전체)</summary>
@@ -2582,6 +2583,23 @@ $('file').addEventListener('change', async () => {
     if (bad.length) log(`본문을 찾지 못한 파일: ${bad.join(', ')}. AO3의 Download → HTML 파일인지 확인하세요.`, true);
   } finally {
     $('file').value = '';
+  }
+});
+
+// 작품 화면에서 바로 이 책에 새 편(시리즈 다음 편) 이어 붙이기
+$('wAppend').addEventListener('change', async () => {
+  const files = [...$('wAppend').files];
+  if (!files.length || !work) return;
+  try {
+    if (running) { log('번역이 돌아가는 중에는 이어 붙일 수 없어요. 중지한 뒤에 다시 골라주세요.', true); return; }
+    const r = await appendToWork(files, work.id);
+    if (r.err) { log(r.err, true); return; }
+    work = r.w; renderLibrary(); showWork();
+    log(r.added ? `"${r.w.title}"에 ${r.added}챕터를 이어 붙였어요${r.skipped ? ` (이미 있던 ${r.skipped}챕터는 건너뜀)` : ''}. 전체 ${r.w.chapters.length}챕터. [번역 시작]을 누르면 새 챕터만 번역해요.` : '새로 붙일 챕터가 없어요. 이미 다 들어 있는 파일이에요.');
+  } catch (e) {
+    log('이어 붙이다 문제가 생겼어요: ' + (e && e.message || e), true);
+  } finally {
+    $('wAppend').value = '';
   }
 });
 
