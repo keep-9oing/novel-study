@@ -1350,8 +1350,7 @@ async function renderLibrary() {
     const pos = (it.rstat === 'done' ? ' · 독서 100%' : it.reading && it.reading.ch != null ? ` · 독서 ${it.readPct != null ? it.readPct + '%' : ''} (${it.reading.ch + 1}장)` : '');
     const stale = ghOn() && remoteOk && it.local && (!it.remote || (it.remoteUpdated || 0) < (it.updated || 0));
     const tag = stale ? '<span class="tag" style="background:#fde2e2;color:#b42318">GitHub에 최신이 안 올라감</span>' : it.local && it.remote ? '' : it.remote ? '<span class="tag">GitHub에만</span>' : ghOn() ? '<span class="tag">이 기기에만</span>' : '';
-    const altTag = it.alt ? `<span class="tag" style="background:#fff3cd;color:#8a5a00">예비 모델 ${it.alt}조각 · 다시 번역 후보</span>` : '';
-    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${it.rstat === 'reading' ? ' · 📖 읽는 중' : it.rstat === 'done' ? ' · ✅ 다 읽음' : ''}${tag}${altTag}</div>
+    li.innerHTML = `<div class="lt"></div><div class="ls">${esc(it.author ? it.author + ' · ' : '')}${it.date ? esc(it.date) + ' · ' : ''}${it.chapters}챕터 · 번역 ${pct}%${esc(pos)}${it.rstat === 'reading' ? ' · 📖 읽는 중' : it.rstat === 'done' ? ' · ✅ 다 읽음' : ''}${tag}</div>
 <div class="lb"><button class="sm pri" type="button" data-a="read">읽기</button><button class="sm" type="button" data-a="open">번역·관리</button><button class="sm" type="button" data-a="del">삭제</button></div>`;
     li.querySelector('.lt').textContent = it.title;
     li.addEventListener('click', async e => {
