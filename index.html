@@ -2500,8 +2500,14 @@ async function appendToWork(files, id) {
     w.chapters.push(Object.assign({}, c, { title: pw.chapters.length > 1 && !c.title.includes(bareOf(pw)) ? `${bareOf(pw)} · ${c.title}` : c.title, chunks: {} }));
     added++;
   }
-  if (added) { w.updated = Date.now(); await db.put(w); ghLater(() => pushWork(w)); }
-  return { w, added, skipped };
+  // 붙인 파일 속 시리즈 이름이 있으면 책 제목을 시리즈 이름으로 (처음엔 단편이었다가 시리즈가 된 작품)
+  let renamed = '';
+  for (const { pw } of items) {
+    const ser = ((pw.info && pw.info.tags.find(t => /^series$/i.test(t[0]))) || [])[1] || '';
+    if (ser) { const nt = withAuthor(ser, w.author || pw.author); if (nt && nt !== w.title) { w.title = nt; renamed = nt; } break; }
+  }
+  if (added || renamed) { w.updated = Date.now(); await db.put(w); ghLater(() => pushWork(w)); }
+  return { w, added, skipped, renamed };
 }
 async function addSeries(files, title) {
   let items = [];
@@ -2617,6 +2623,7 @@ $('wAppend').addEventListener('change', async () => {
     const r = await appendToWork(files, work.id);
     if (r.err) { log(r.err, true); return; }
     work = r.w; renderLibrary(); showWork();
+    if (r.renamed) log(`제목을 시리즈 이름 "${r.renamed}"(으)로 바꿨어요.`);
     log(r.added ? `"${r.w.title}"에 ${r.added}챕터를 이어 붙였어요${r.skipped ? ` (이미 있던 ${r.skipped}챕터는 건너뜀)` : ''}. 전체 ${r.w.chapters.length}챕터. [번역 시작]을 누르면 새 챕터만 번역해요.` : '새로 붙일 챕터가 없어요. 이미 다 들어 있는 파일이에요.');
   } catch (e) {
     log('이어 붙이다 문제가 생겼어요: ' + (e && e.message || e), true);
