@@ -194,6 +194,7 @@ mark.dictmark{background:var(--acc);color:var(--accink);border-radius:3px;paddin
 <h2>서재</h2>
 <div class="libstat" id="libStat">불러오는 중…</div>
 <div class="row" style="margin-bottom:6px"><button id="allBtn" type="button">남은 작품 모두 번역</button><button id="allStop" type="button" disabled>중지</button></div>
+<label style="display:flex;gap:.5em;align-items:center;margin:0 0 6px"><input id="allRedo" type="checkbox" style="width:auto"> 빠진·원문 남은 조각도 다시 번역 (한도를 더 써요)</label>
 <div class="row" style="margin-bottom:6px"><button id="allSrv" type="button">남은 작품 모두 서버 번역(대기열)</button></div>
 <button id="pushAll" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
 <button id="libDone" type="button" class="sm hidden" style="width:100%;margin:0 0 6px"></button>
@@ -1734,7 +1735,7 @@ function resetUntrans(w) {
   return n;
 }
 async function runAll() {
-  try {
+  if ($('allRedo').checked) try {
     let tw = 0, tc = 0;
     for (const w of await db.all()) {
       const n = resetUntrans(w);
@@ -2934,6 +2935,8 @@ $('libRating').addEventListener('change', () => { store.set('lib-rating', $('lib
 $('libSort').addEventListener('change', () => { store.set('lib-sort', $('libSort').value); renderLibrary(); });
 $('libView').addEventListener('change', () => { store.set('lib-view', $('libView').value); renderLibrary(); });
 $('libDone').addEventListener('click', () => { store.set('lib-hide-done', store.get('lib-hide-done', '1') === '1' ? '0' : '1'); renderLibrary(); });
+$('allRedo').checked = store.get('all-redo', '0') === '1';
+$('allRedo').addEventListener('change', () => store.set('all-redo', $('allRedo').checked ? '1' : '0'));
 $('allBtn').addEventListener('click', () => { if (!running) runAll(); });
 // 남은 작품을 한 번에 서버 대기열로: 서버가 한 작품씩 순서대로 번역한다 (폰을 꺼도 됨)
 $('allSrv').addEventListener('click', async () => {
